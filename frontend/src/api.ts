@@ -1,0 +1,142 @@
+import { useEffect, useState } from 'react'
+
+export type State = 'UP' | 'DOWN' | 'DEGRADED' | 'UNKNOWN' | 'PAUSED'
+
+export interface MonitorInput {
+  name: string
+  url: string
+  intervalMinutes: number
+  expectedStatus: number
+  timeoutMs: number
+  latencyThresholdMs: number
+}
+
+export interface Monitor extends MonitorInput {
+  id: number
+  paused: boolean
+  state: State
+  nextCheckAt: string
+  archivedAt: string | null
+}
+
+export interface Check {
+  id: number
+  checkedAt: string
+  statusCode: number | null
+  latencyMs: number
+  success: boolean
+  errorType: string | null
+}
+
+export interface Incident {
+  id: number
+  monitorId: number
+  monitorName: string
+  kind: 'DOWN' | 'DEGRADED'
+  openedAt: string
+  closedAt: string | null
+  resolution: string | null
+  durationSeconds: number
+}
+
+export interface Notification {
+  id: number
+  incidentId: number
+  monitorName: string
+  kind: string
+  eventType: string
+  channel: string
+  deliveryStatus: string
+  attempts: number
+  createdAt: string
+}
+
+export interface Metrics {
+  completed: number
+  successful: number
+  uptime: number | null
+  failurePercentage: number | null
+  averageLatencyMs: number | null
+  minLatencyMs: number | null
+  maxLatencyMs: number | null
+}
+
+export interface Dashboard {
+  total: number
+  states: Record<State, number>
+  activeIncidents: number
+}
+
+export interface History {
+  items: Check[]
+  total: number
+}
+
+const tokenKey = 'apiwatch.session'
+
+export const session = {
+  get: () => sessionStorage.getItem(tokenKey),
+  set: (token: string | null) => {
+    if (token) sessionStorage.setItem(tokenKey, token)
+    else sessionStorage.removeItem(tokenKey)
+    window.dispatchEvent(new Event('apiwatch-session'))
+  },
+}
+
+export async function request<T>(path: string, options: RequestInit = {}): Promise<T> {
+  const token = session.get()
+  const headers = new Headers(options.headers)
+  if (options.body) headers.set('Content-Type', 'application/json')
+  if (token) headers.set('Authorization', `Bearer ${token}`)
+
+  const response = await fetch(`/api${path}`, { ...options, headers })
+  if (!response.ok) {
+    if (response.status === 401 && token && session.get() === token) session.set(null)
+    const payload = await response.json().catch(() => null)
+    const detail = payload?.detail
+    const message = Array.isArray(detail)
+      ? detail.map((item: { loc?: string[]; msg?: string }) => {
+          const field = item.loc?.at(-1)
+          return field && field !== 'body' ? `${field}: ${item.msg}` : item.msg
+        }).join(' ')
+      : detail
+    throw new Error(typeof message === 'string' ? message : `Request failed (HTTP ${response.status}).`)
+  }
+  if (response.status === 204) return undefined as T
+  return response.json() as Promise<T>
+}
+
+export function useResource<T>(path: string) {
+  const [version, setVersion] = useState(0)
+  const [result, setResult] = useState<{ key: string; data?: T; error?: string } | null>(null)
+  const key = `${path}:${version}`
+
+  useEffect(() => {
+    const controller = new AbortController()
+    request<T>(path, { signal: controller.signal }).then(
+      (data) => {
+        if (!controller.signal.aborted) setResult({ key, data })
+      },
+      (error: Error) => {
+        if (!controller.signal.aborted) setResult({ key, error: error.message })
+      },
+    )
+    return () => controller.abort()
+  }, [key, path])
+
+  const current = result?.key === key ? result : null
+  return {
+    data: current?.data,
+    error: current?.error,
+    loading: current === null,
+    reload: () => setVersion((value) => value + 1),
+  }
+}
+
+export function dateTime(value: string | null): string {
+  return value ? new Date(value).toLocaleString() : '—'
+}
+
+export function displayLabel(value: string): string {
+  return value.toLowerCase().replaceAll('_', ' ').replace(/^./, (letter) => letter.toUpperCase())
+}

@@ -1,0 +1,49 @@
+import os
+from uuid import uuid4
+
+from alembic import command
+from alembic.config import Config
+from sqlalchemy import create_engine
+from sqlalchemy.engine import make_url
+from sqlalchemy.orm import Session, sessionmaker
+from sqlalchemy.pool import StaticPool
+from sqlalchemy.schema import CreateSchema
+
+from backend.config import Settings, get_settings
+from backend.db import get_db
+from backend.main import create_app
+
+SCENARIO_URL = "https://example.com/health"
+SCENARIO_OPTIONS = Settings(jwt_secret="integration-test-session-key-123456789", approved_urls=[SCENARIO_URL])
+
+
+def new_test_database():
+    test_url = os.environ.get("APIWATCH_TEST_POSTGRES_URL")
+    if test_url:
+        # This optional URL must point to a disposable test cluster.
+        schema = f"apiwatch_test_{uuid4().hex}"
+        initializer = create_engine(test_url)
+        with initializer.begin() as connection:
+            connection.execute(CreateSchema(schema))
+        initializer.dispose()
+        url = make_url(test_url).update_query_dict({"options": f"-csearch_path={schema}"})
+        engine = create_engine(url)
+    else:
+        engine = create_engine("sqlite://", poolclass=StaticPool, connect_args={"check_same_thread": False})
+    config = Config("alembic.ini")
+    with engine.begin() as connection:
+        config.attributes["connection"] = connection
+        command.upgrade(config, "head")
+    return engine, sessionmaker(engine, expire_on_commit=False)
+
+
+def test_application(sessions: sessionmaker[Session], settings: Settings = SCENARIO_OPTIONS):
+    app = create_app()
+
+    def test_session():
+        with sessions() as db:
+            yield db
+
+    app.dependency_overrides[get_db] = test_session
+    app.dependency_overrides[get_settings] = lambda: settings
+    return app

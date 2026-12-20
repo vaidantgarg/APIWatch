@@ -1,0 +1,159 @@
+from datetime import datetime
+from typing import Annotated, Literal
+
+from fastapi import APIRouter, HTTPException
+from pydantic import BaseModel, ConfigDict, Field, StringConstraints, ValidationError, model_validator
+from pydantic.alias_generators import to_camel
+from sqlalchemy import func, select
+from sqlalchemy.orm import Session
+
+from backend.auth import CurrentUser
+from backend.db import AppSettings, Database
+from backend.incidents import close_incident
+from backend.models import Incident, Monitor, User, utc_now
+from backend.targets import TargetRejected, approved_url
+
+router = APIRouter(prefix="/api/monitors", tags=["monitors"])
+MonitorName = Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=100)]
+MonitorUrl = Annotated[str, Field(max_length=2048)]
+Interval = Literal[1, 5, 15]
+StatusCode = Annotated[int, Field(ge=100, le=599, strict=True)]
+Timeout = Annotated[int, Field(ge=1, le=30_000, strict=True)]
+Threshold = Annotated[int, Field(ge=1, le=900_000, strict=True)]
+
+
+class ApiModel(BaseModel):
+    model_config = ConfigDict(alias_generator=to_camel, populate_by_name=True, from_attributes=True)
+
+
+class MonitorInput(ApiModel):
+    model_config = ConfigDict(extra="forbid")
+
+    name: MonitorName
+    url: MonitorUrl
+    interval_minutes: Interval
+    expected_status: StatusCode = 200
+    timeout_ms: Timeout = 5000
+    latency_threshold_ms: Threshold = 1000
+
+    @model_validator(mode="after")
+    def validate_timeout(self) -> "MonitorInput":
+        if self.timeout_ms >= self.interval_minutes * 60_000:
+            raise ValueError("Timeout must be shorter than the interval.")
+        return self
+
+
+class MonitorUpdate(ApiModel):
+    model_config = ConfigDict(extra="forbid")
+
+    name: MonitorName | None = None
+    url: MonitorUrl | None = None
+    interval_minutes: Interval | None = None
+    expected_status: StatusCode | None = None
+    timeout_ms: Timeout | None = None
+    latency_threshold_ms: Threshold | None = None
+    paused: bool | None = None
+
+
+class MonitorView(MonitorInput):
+    id: int
+    state: str
+    paused: bool
+    next_check_at: datetime
+    archived_at: datetime | None
+
+
+def owned_monitor(
+    db: Session, user_id: int, monitor_id: int, *, lock: bool = False, include_archived: bool = False,
+) -> Monitor:
+    query = select(Monitor).where(
+        Monitor.id == monitor_id,
+        Monitor.user_id == user_id,
+    )
+    if not include_archived:
+        query = query.where(Monitor.archived_at.is_(None))
+    monitor = db.scalar(query.with_for_update() if lock else query)
+    if monitor is None:
+        raise HTTPException(404, "Monitor not found.")
+    return monitor
+
+
+def validate_target(raw: str, settings: AppSettings) -> str:
+    try:
+        return str(approved_url(raw, settings.approved_urls))
+    except TargetRejected as error:
+        raise HTTPException(422, str(error)) from error
+
+
+@router.get("", response_model=list[MonitorView])
+def list_monitors(db: Database, user: CurrentUser) -> list[Monitor]:
+    query = select(Monitor).where(Monitor.user_id == user.id, Monitor.archived_at.is_(None))
+    return list(db.scalars(query.order_by(Monitor.id.desc())))
+
+
+@router.post("", response_model=MonitorView, status_code=201)
+def add_monitor(data: MonitorInput, db: Database, user: CurrentUser, settings: AppSettings) -> Monitor:
+    url = validate_target(data.url, settings)
+    db.execute(select(User.id).where(User.id == user.id).with_for_update())
+    count = db.scalar(
+        select(func.count()).select_from(Monitor).where(
+            Monitor.user_id == user.id, Monitor.archived_at.is_(None),
+        )
+    )
+    if count is not None and count >= settings.monitor_limit:
+        raise HTTPException(409, "Monitor limit reached.")
+    monitor = Monitor(user_id=user.id, **data.model_dump(exclude={"url"}), url=url)
+    db.add(monitor)
+    db.commit()
+    return monitor
+
+
+@router.get("/{monitor_id}", response_model=MonitorView)
+def get_monitor(monitor_id: int, db: Database, user: CurrentUser) -> Monitor:
+    return owned_monitor(db, user.id, monitor_id, include_archived=True)
+
+
+@router.patch("/{monitor_id}", response_model=MonitorView)
+def update_monitor(
+    monitor_id: int, data: MonitorUpdate, db: Database, user: CurrentUser, settings: AppSettings,
+) -> Monitor:
+    monitor = owned_monitor(db, user.id, monitor_id, lock=True)
+    changes = data.model_dump(exclude_unset=True)
+    if any(value is None for value in changes.values()):
+        raise HTTPException(422, "Monitor settings cannot be null.")
+    settings_changes = {key: value for key, value in changes.items() if key != "paused"}
+    previous = MonitorInput.model_validate(monitor).model_dump()
+    try:
+        merged = MonitorInput.model_validate(previous | settings_changes)
+    except ValidationError as error:
+        raise HTTPException(422, "Invalid monitor settings.") from error
+    if "url" in settings_changes:
+        merged.url = validate_target(merged.url, settings)
+    reset_streaks = any(previous[key] != getattr(merged, key) for key in settings_changes if key != "name")
+    paused = changes.get("paused", monitor.paused)
+    if reset_streaks or (monitor.paused and not paused):
+        monitor.next_check_at = utc_now()
+        monitor.failure_streak = monitor.slow_streak = 0
+        monitor.state = "UNKNOWN"
+    if paused:
+        monitor.state = "PAUSED"
+    monitor.paused = paused
+    for field, value in merged.model_dump().items():
+        setattr(monitor, field, value)
+    db.commit()
+    return monitor
+
+
+@router.delete("/{monitor_id}", status_code=204)
+def archive_monitor(monitor_id: int, db: Database, user: CurrentUser) -> None:
+    monitor = owned_monitor(db, user.id, monitor_id, lock=True)
+    archived_at = utc_now()
+    monitor.archived_at = archived_at
+    monitor.paused = True
+    monitor.state = "PAUSED"
+    open_incidents = db.scalars(select(Incident).where(
+        Incident.monitor_id == monitor.id, Incident.closed_at.is_(None),
+    ))
+    for incident in open_incidents:
+        close_incident(db, monitor, incident, "ARCHIVED", archived_at)
+    db.commit()

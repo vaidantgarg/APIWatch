@@ -1,0 +1,25 @@
+# Python environments and generated files
+.venv/
+venv/
+__pycache__/
+*.py[cod]
+.pytest_cache/
+.coverage
+htmlcov/
+
+# Local secrets, with an exception for documented examples
+.env
+.env.*
+!.env.example
+
+# Frontend dependencies and generated reports
+node_modules/
+dist/
+playwright-report/
+test-results/
+.local/
+
+# Local editor settings and temporary files
+.vscode/
+*.log
+~$*.docx

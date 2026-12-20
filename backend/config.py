@@ -1,0 +1,41 @@
+from functools import lru_cache
+from os import environ
+
+from pydantic import Field, SecretStr
+from pydantic_settings import BaseSettings, SettingsConfigDict
+
+
+class Settings(BaseSettings):
+    model_config = SettingsConfigDict(env_prefix="APIWATCH_", env_file=".env", extra="ignore")
+
+    database_url: SecretStr | None = None
+    jwt_secret: SecretStr | None = None
+    approved_urls: list[str] = Field(default_factory=list)
+    monitor_limit: int = Field(default=20, ge=1, le=100)
+    retention_days: int = Field(default=90, ge=1, le=365)
+    worker_concurrency: int = Field(default=4, ge=1, le=16)
+    smtp_host: str = ""
+    smtp_port: int = Field(default=587, ge=1, le=65535)
+    smtp_from: str = ""
+    smtp_username: str = ""
+    smtp_password: SecretStr | None = None
+    gemini_api_key: SecretStr | None = None
+    gemini_model: str = ""
+
+    def postgres_url(self) -> str:
+        url = self.database_url.get_secret_value() if self.database_url else ""
+        if not url.startswith("postgresql+psycopg://"):
+            raise RuntimeError("Set APIWATCH_DATABASE_URL to a PostgreSQL psycopg URL.")
+        return url
+
+    def signing_key(self) -> str:
+        key = self.jwt_secret.get_secret_value() if self.jwt_secret else ""
+        if len(key.encode("utf-8")) < 32:
+            raise RuntimeError("Set APIWATCH_JWT_SECRET to a random secret of at least 32 bytes.")
+        return key
+
+
+@lru_cache
+def get_settings() -> Settings:
+    extra_env_file = environ.get("APIWATCH_ENV_FILE")
+    return Settings(_env_file=(".env", extra_env_file) if extra_env_file else ".env")
