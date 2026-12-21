@@ -8,6 +8,7 @@ import {
 import { AddMonitorLink, Empty, Feedback, PageHeading, Status } from './ui'
 
 const LatencyChart = lazy(() => import('./LatencyChart'))
+const demoMode = import.meta.env.DEV && import.meta.env.MODE === 'demo'
 
 const initialMonitor: MonitorInput = {
   name: '', url: '', intervalMinutes: 5, expectedStatus: 200, timeoutMs: 5000, latencyThresholdMs: 1000,
@@ -160,6 +161,30 @@ export function MonitorDetails({ message }: { message?: string }) {
   const checks = useResource<History>(`/monitors/${id}/checks?${query}`)
   const data = monitor.data
 
+  function refreshDetails() {
+    monitor.reload()
+    metrics.reload()
+    checks.reload()
+  }
+
+  async function runSampleChecks() {
+    setPending(true)
+    setError('')
+    setSuccess('')
+    try {
+      await request(`/test-scenario/${id}`, { method: 'POST' })
+      const defaultRange = { start: '', end: '' }
+      setDates(defaultRange)
+      setFilter({ ...defaultRange, offset: 0 })
+      setSuccess('Sample checks completed.')
+      refreshDetails()
+    } catch (failure) {
+      setError(failure instanceof Error ? failure.message : 'Unable to run the sample checks.')
+    } finally {
+      setPending(false)
+    }
+  }
+
   async function changeMonitor(archive: boolean) {
     if (!data) return
     setPending(true)
@@ -195,6 +220,10 @@ export function MonitorDetails({ message }: { message?: string }) {
     <Link className="back-link" to="/monitors"><ArrowLeft size={16} /> Monitors</Link>
     <PageHeading title={data.name} subtitle={data.url} actions={<>
       <Status value={data.archivedAt ? 'ARCHIVED' : data.state} />
+      {demoMode && data.state === 'UNKNOWN' && !data.paused && !data.archivedAt &&
+        <button className="button primary" type="button" disabled={pending} onClick={runSampleChecks}>
+          <Play size={16} /> Run sample checks
+        </button>}
       {!data.archivedAt && <><button className="button secondary" disabled={pending} onClick={() => changeMonitor(false)}>
         {data.paused ? <Play size={16} /> : <Pause size={16} />}{data.paused ? 'Resume' : 'Pause'}
       </button>
@@ -205,9 +234,7 @@ export function MonitorDetails({ message }: { message?: string }) {
     <form className="filters" onSubmit={(event) => {
       event.preventDefault()
       setFilter({ ...dates, offset: 0 })
-      monitor.reload()
-      metrics.reload()
-      checks.reload()
+      refreshDetails()
     }}>
       <label>From (UTC)<input type="date" value={dates.start} onChange={(event) => setDates({ ...dates, start: event.target.value })} /></label>
       <label>To (UTC)<input type="date" value={dates.end} onChange={(event) => setDates({ ...dates, end: event.target.value })} /></label>

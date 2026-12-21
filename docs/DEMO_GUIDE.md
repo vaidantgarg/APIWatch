@@ -71,25 +71,12 @@ For a manual live walkthrough in the browser, start the isolated test API and fr
 ```
 
 ```powershell
-$env:APIWATCH_API_ORIGIN = 'http://127.0.0.1:8001'
-npm.cmd --prefix frontend run dev -- --port 5174 --strictPort
+npm.cmd --prefix frontend run dev -- --mode demo --port 5174 --strictPort
 ```
 
-1. In the [test frontend](http://127.0.0.1:5174), create a test account and add `https://example.com/health` as a one-minute monitor. The fixture uses this string as an identifier and sends no request to that address.
-2. Note the monitor ID from the details URL. Use a separate PowerShell terminal to sign in as the demo account and trigger the test sequence.
-
-```powershell
-$demoAccount = Get-Credential -Message 'Enter your controlled demo account email and password'
-$demoLogin = @{
-    email = $demoAccount.UserName
-    password = $demoAccount.GetNetworkCredential().Password
-} | ConvertTo-Json
-$demoAuth = Invoke-RestMethod -Method Post -Uri 'http://127.0.0.1:8001/api/auth/login' -ContentType 'application/json' -Body $demoLogin
-$demoMonitor = [int](Read-Host 'Enter the monitor ID')
-Invoke-RestMethod -Method Post -Uri "http://127.0.0.1:8001/api/test-scenario/$demoMonitor" -Headers @{ Authorization = "Bearer $($demoAuth.access_token)" }
-```
-
-3. Refresh the monitor detail page. Show four checks in the sequence 200, 500, 500, 200, 50% sampled uptime, and the latency chart.
+1. In the [test frontend](http://127.0.0.1:5174), create a test account and add `https://example.com/health` with expected HTTP status `200`. The fixture uses this string as an identifier and sends no request to that address.
+2. On the new monitor's details page, click **Run sample checks**. The demo runs once for each new monitor.
+3. Wait for **Sample checks completed.** Show four checks in the sequence 200, 500, 500, 200, 50% sampled uptime, and the latency chart.
 4. Open **Incidents** and show the one recovered DOWN incident. Generate the controlled summary. In **Notifications**, show an opening and recovery record for each channel. In-app alerts are delivered, and email entries are pending because there is no SMTP sender in this scenario.
 5. Demonstrate pause, resume, edit, and archive. Use sign-out to return to login.
 
@@ -99,7 +86,7 @@ Invoke-RestMethod -Method Post -Uri "http://127.0.0.1:8001/api/test-scenario/$de
 | --- | --- |
 | Database unavailable | Check the PostgreSQL terminal, database URL, credentials, and Alembic upgrade. The portable runtime logs are under `.local/postgres`. |
 | URL rejected | Match the exact approved URL in `APIWATCH_APPROVED_URLS`. For the controlled test mode, use the exact fixture URL above. |
-| Monitor stays UNKNOWN | Verify that the regular worker is running with the same database and allowlist. In the isolated demo, trigger the test scenario. |
+| Monitor stays UNKNOWN | Verify that the regular worker is running with the same database and allowlist. In the isolated demo, start the frontend with `--mode demo` and click **Run sample checks** on a new monitor. |
 | Email pending | Configure STARTTLS SMTP and run the worker. Controlled tests simulate delivery and retries. |
 | AI unavailable | Check the approved Gemini credentials and model or use the isolated controlled demo provider. |
 | PowerShell blocks npm | Use `npm.cmd`. |

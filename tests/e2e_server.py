@@ -6,11 +6,12 @@ from pathlib import Path
 from tempfile import TemporaryDirectory
 
 from fastapi import HTTPException
+from sqlalchemy import select
 
 from backend.auth import CurrentUser
 from backend.db import Database
 from backend.insights import get_insight_provider
-from backend.models import utc_now
+from backend.models import CheckResult, utc_now
 from backend.monitors import owned_monitor
 from backend.targets import Observation
 from backend.worker import check_monitor
@@ -43,14 +44,18 @@ app.dependency_overrides[get_insight_provider] = test_provider
 @app.post("/api/test-scenario/{monitor_id}", include_in_schema=False)
 def run_test_scenario(monitor_id: int, user: CurrentUser, db: Database) -> dict[str, str]:
     monitor = owned_monitor(db, user.id, monitor_id, lock=True)
-    if monitor.paused or monitor.state != "UNKNOWN":
+    existing_check = db.scalar(select(CheckResult.id).where(CheckResult.monitor_id == monitor_id).limit(1))
+    if monitor.paused or monitor.state != "UNKNOWN" or existing_check is not None:
         raise HTTPException(409, "Start with a new, active test monitor.")
-    first = utc_now() - timedelta(minutes=4)
+    if monitor.expected_status != 200:
+        raise HTTPException(422, "Set the expected HTTP status to 200 for this demo.")
+    interval = timedelta(minutes=monitor.interval_minutes)
+    first = utc_now() - 4 * interval
     monitor.next_check_at = first
     db.flush()
     for offset, code in enumerate((200, 500, 500, 200)):
         check_monitor(
-            db, monitor.id, first + timedelta(minutes=offset), SCENARIO_OPTIONS,
+            db, monitor.id, first + offset * interval, SCENARIO_OPTIONS,
             lambda *args: Observation(code, 80 + offset * 40, None),
         )
     db.commit()

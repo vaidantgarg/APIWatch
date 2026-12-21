@@ -21,7 +21,7 @@ export default defineConfig({
       name: 'Controlled API',
     },
     {
-      command: `npm run dev -- --port ${frontendPort} --strictPort --bypass-lock`,
+      command: `npm run dev -- --mode demo --port ${frontendPort} --strictPort --bypass-lock`,
       url: frontendOrigin,
       env: { APIWATCH_API_ORIGIN: apiOrigin },
       name: 'Frontend',
