@@ -203,7 +203,11 @@ export function MonitorDetails({ message }: { message?: string }) {
     <Feedback error={error} />
     {success && <div className="feedback success" role="status">{success}</div>}
     <form className="filters" onSubmit={(event) => {
-      event.preventDefault(); setFilter({ ...dates, offset: 0 }); metrics.reload(); checks.reload()
+      event.preventDefault()
+      setFilter({ ...dates, offset: 0 })
+      monitor.reload()
+      metrics.reload()
+      checks.reload()
     }}>
       <label>From (UTC)<input type="date" value={dates.start} onChange={(event) => setDates({ ...dates, start: event.target.value })} /></label>
       <label>To (UTC)<input type="date" value={dates.end} onChange={(event) => setDates({ ...dates, end: event.target.value })} /></label>

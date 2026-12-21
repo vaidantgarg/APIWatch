@@ -17,6 +17,7 @@ test('register, monitor a controlled incident, read its alert, and manage the mo
   await page.getByRole('button', { name: 'Save monitor' }).click()
   await expect(page.getByRole('heading', { name: 'Workshop API' })).toBeVisible()
   await expect(page.getByText('Monitor created.')).toBeVisible()
+  await expect(page.locator('.page-heading').getByText('Unknown', { exact: true })).toBeVisible()
   const monitorId = new URL(page.url()).pathname.split('/').at(-1)
   const token = await page.evaluate(() => sessionStorage.getItem('apiwatch.session'))
   const scenario = await page.request.post(`/api/test-scenario/${monitorId}`, {
@@ -24,6 +25,7 @@ test('register, monitor a controlled incident, read its alert, and manage the mo
   })
   expect(scenario.ok()).toBe(true)
   await page.getByRole('button', { name: 'Apply / refresh' }).click()
+  await expect(page.locator('.page-heading').getByText('Up', { exact: true })).toBeVisible()
   await expect(page.getByText('50%', { exact: true }).first()).toBeVisible()
   await expect(page.getByText('4 matching checks')).toBeVisible()
   await expect(page.locator('.recharts-surface').first()).toBeVisible()

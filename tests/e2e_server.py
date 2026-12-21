@@ -1,6 +1,9 @@
 """Loopback-only backend for browser tests and the controlled workshop demo."""
 
+import atexit
 from datetime import timedelta
+from pathlib import Path
+from tempfile import TemporaryDirectory
 
 from fastapi import HTTPException
 
@@ -13,8 +16,15 @@ from backend.targets import Observation
 from backend.worker import check_monitor
 from tests.support import SCENARIO_OPTIONS, new_test_database, test_application
 
-engine, sessions = new_test_database()
+demo_directory = TemporaryDirectory(prefix="apiwatch-demo-", ignore_cleanup_errors=True)
+engine, sessions = new_test_database(Path(demo_directory.name) / "demo.sqlite3")
 app = test_application(sessions)
+
+
+@atexit.register
+def close_demo_database() -> None:
+    engine.dispose()
+    demo_directory.cleanup()
 
 
 def test_provider():

@@ -22,6 +22,9 @@ Monitors support creation, edits, pause and resume, archive, read-only archived 
 
 ## Actual development issues
 
+- Monitor detail refresh now updates the status badge, metrics, and check history together. The browser scenario verifies that the monitor changes from Unknown to Up after refreshing.
+- Concurrent demo requests exposed contention on the shared in-memory SQLite connection. The demo server now uses a disposable SQLite file so requests can use separate connections.
+
 - Fixed the Phase 0 FastAPI test adapter deprecation by using direct HTTPX ASGI transport.
 - Addressed the missing PostgreSQL service with the project-local portable database. Windows npm shims also misparsed the ampersand in the repository path, so frontend scripts invoke their local Node entry points directly.
 - The frontend type check required the Vite client declarations for CSS imports. The chart loads in a separate bundle to keep the dashboard's entry chunk smaller.

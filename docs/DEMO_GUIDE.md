@@ -58,7 +58,7 @@ $env:PLAYWRIGHT_CHANNEL = 'msedge'
 npm.cmd --prefix frontend run test:e2e
 ```
 
-To test this sequence with PostgreSQL, run the verification command below. It uses a controlled observer and headless Edge. The manual sequence that follows uses the isolated test API and SQLite in memory by default.
+To test this sequence with PostgreSQL, run the verification command below. It uses a controlled observer and headless Edge. The manual sequence that follows uses the isolated test API and a disposable SQLite database by default.
 
 ```powershell
 .\.venv\Scripts\python.exe -m scripts.local_postgres --verify --browser

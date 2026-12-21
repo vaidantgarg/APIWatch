@@ -1,10 +1,11 @@
 import os
+from pathlib import Path
 from uuid import uuid4
 
 from alembic import command
 from alembic.config import Config
 from sqlalchemy import create_engine
-from sqlalchemy.engine import make_url
+from sqlalchemy.engine import URL, make_url
 from sqlalchemy.orm import Session, sessionmaker
 from sqlalchemy.pool import StaticPool
 from sqlalchemy.schema import CreateSchema
@@ -17,7 +18,7 @@ SCENARIO_URL = "https://example.com/health"
 SCENARIO_OPTIONS = Settings(jwt_secret="integration-test-session-key-123456789", approved_urls=[SCENARIO_URL])
 
 
-def new_test_database():
+def new_test_database(sqlite_path: Path | None = None):
     test_url = os.environ.get("APIWATCH_TEST_POSTGRES_URL")
     if test_url:
         # This optional URL must point to a disposable test cluster.
@@ -28,6 +29,8 @@ def new_test_database():
         initializer.dispose()
         url = make_url(test_url).update_query_dict({"options": f"-csearch_path={schema}"})
         engine = create_engine(url)
+    elif sqlite_path is not None:
+        engine = create_engine(URL.create("sqlite", database=str(sqlite_path)))
     else:
         engine = create_engine("sqlite://", poolclass=StaticPool, connect_args={"check_same_thread": False})
     config = Config("alembic.ini")

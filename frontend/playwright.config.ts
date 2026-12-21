@@ -1,24 +1,29 @@
 import { defineConfig } from '@playwright/test'
 
+const apiPort = process.env.APIWATCH_E2E_API_PORT || '8001'
+const frontendPort = process.env.APIWATCH_E2E_FRONTEND_PORT || '5174'
+const apiOrigin = `http://127.0.0.1:${apiPort}`
+const frontendOrigin = `http://127.0.0.1:${frontendPort}`
+
 export default defineConfig({
   testDir: './e2e',
   workers: 1,
   use: {
-    baseURL: 'http://127.0.0.1:5174',
+    baseURL: frontendOrigin,
     channel: process.env.PLAYWRIGHT_CHANNEL || undefined,
     trace: 'retain-on-failure',
   },
   webServer: [
     {
-      command: '.venv\\Scripts\\python.exe -m uvicorn tests.e2e_server:app --host 127.0.0.1 --port 8001',
+      command: `.venv\\Scripts\\python.exe -m uvicorn tests.e2e_server:app --host 127.0.0.1 --port ${apiPort}`,
       cwd: '..',
-      url: 'http://127.0.0.1:8001/health',
+      url: `${apiOrigin}/health`,
       name: 'Controlled API',
     },
     {
-      command: 'npm run dev -- --port 5174 --strictPort',
-      url: 'http://127.0.0.1:5174',
-      env: { APIWATCH_API_ORIGIN: 'http://127.0.0.1:8001' },
+      command: `npm run dev -- --port ${frontendPort} --strictPort --bypass-lock`,
+      url: frontendOrigin,
+      env: { APIWATCH_API_ORIGIN: apiOrigin },
       name: 'Frontend',
     },
   ],
