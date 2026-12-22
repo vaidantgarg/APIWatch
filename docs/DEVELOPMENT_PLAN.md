@@ -1,5 +1,7 @@
 # APIWatch development plan
 
+The configurable HTTP monitoring enhancement adds method selection, validated request data, server-managed authentication, and response assertions. Revision `0002`, isolated PostgreSQL regression, and Playwright cover the enhancement. Multi-step requests and automatic token refresh remain future work.
+
 The approved proposal remains the business baseline. Phase 0 supplied a running API and health contract. The accelerated MVP authorizes the remaining phases in dependency order.
 
 | Milestone | Acceptance evidence | State |

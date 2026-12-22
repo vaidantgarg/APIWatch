@@ -1,5 +1,14 @@
 # APIWatch progress
 
+## Configurable HTTP monitoring
+
+Revision `0002` introduced persisted methods and request configuration with GET defaults for existing monitors. The monitor form now collects params, headers, a credential reference, JSON bodies, and optional response assertions. The worker checks permissions again at execution time. Auth, configuration, destination-policy, and assertion failures are visible in check history and do not open downtime incidents.
+
+- SQLite backend suite with warnings treated as errors reported 52 passed and one PostgreSQL-only skip.
+- An isolated PostgreSQL run reported 53 backend tests passed, both Playwright flows passed, and no Alembic schema drift. The migration regression verified that a monitor and its check created at revision `0001` survive the upgrade.
+- The TypeScript and Vite production build passed. Request, credential, and response processing were verified with controlled HTTP transports. No external production endpoint was used for enhancement testing.
+- Operator approval still determines which exact test URLs accept write methods. Credentials must be provisioned locally before authenticated checks can run.
+
 ## Implemented
 
 The Phase 0 health API and tests remain in place. The accelerated MVP adds PostgreSQL and Alembic, account registration and login, owner-scoped monitor management, scheduled checks, deterministic incidents, persisted alerts, analytics, a React dashboard, and an optional Gemini summary path. An optional portable PostgreSQL package runs solely from the project environment on Windows.
@@ -25,6 +34,7 @@ Monitors support creation, edits, pause and resume, archive, read-only archived 
 - Monitor detail refresh now updates the status badge, metrics, and check history together. The browser scenario verifies that the monitor changes from Unknown to Up after refreshing.
 - Concurrent demo requests exposed contention on the shared in-memory SQLite connection. The demo server now uses a disposable SQLite file so requests can use separate connections.
 - The monitor page now offers **Run sample checks** in demo mode. Playwright uses this button to verify recovery and check history with a five-minute monitor.
+- Live Beeceptor checks encountered a DNS64 answer that duplicated a native IPv4 address. The resolver now drops that duplicate before validating the remaining addresses, while continuing to reject unmatched translations and non-public destinations. The regression suite also isolates Gemini test settings from local credentials.
 
 - Fixed the Phase 0 FastAPI test adapter deprecation by using direct HTTPX ASGI transport.
 - Addressed the missing PostgreSQL service with the project-local portable database. Windows npm shims also misparsed the ampersand in the repository path, so frontend scripts invoke their local Node entry points directly.

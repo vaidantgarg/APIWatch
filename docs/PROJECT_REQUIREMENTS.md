@@ -36,3 +36,13 @@ The [APIWatch project proposal](APIWatch_Project_Proposal.docx) is the business 
 - Use two-minute email retry delays. Superseding a latency incident closes it without a recovery alert. Account registration and monitoring continue when email or Gemini are unconfigured.
 - Gemini receives only aggregate statistics, incident type, and resolution. APIWatch renders exact recorded values and permits only preapproved investigation actions in the resulting summary.
 - Changes to the proposal's incident thresholds require mentor approval.
+
+## Approved configurable-request enhancement
+
+The original scope starts with GET monitoring. The enhancement adds HEAD, optional headers and query parameters, JSON payloads on POST/PUT/PATCH, credential references, and simple response assertions. Write methods require a separate approval for each exact test URL and method. Operators should approve only endpoints with safe test semantics.
+
+- Store the base URL separately from query parameters. Keep request credential values in server-managed references bound to a specific account and exact HTTPS URL. Reject credential-shaped field names and configured secret values in inline request data.
+- Do not retain raw response data. Evaluate JSON field existence, equality, and substring assertions against up to 64 KiB of uncompressed response bytes. JSON paths support object names and numeric list positions, up to eight parts. All configured assertions must pass.
+- Bound the encoded query to 2 KiB, custom headers to 8 KiB, and JSON request body and comparison values to 16 KiB each. HEAD uses status checking. GET and HEAD have no request body.
+- Continue opening downtime after two consecutive unexpected-status or network failures. Unexpected 401/403, configuration errors, blocked targets, and assertion or response-limit failures are recorded as failed checks and break the incident streak. An existing incident recovers on a successful check.
+- Multi-step sequences, automatic token refresh, OAuth, arbitrary scripts, uploads, and advanced assertions remain future work.

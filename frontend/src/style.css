@@ -13,7 +13,7 @@
 
 * { box-sizing: border-box; }
 body { margin: 0; min-width: 300px; }
-button, input, select { font: inherit; }
+button, input, select, textarea { font: inherit; }
 button { cursor: pointer; }
 button:disabled { cursor: default; opacity: .56; }
 a { color: var(--brand); text-decoration: none; }
@@ -86,7 +86,20 @@ td:not(:first-child) { white-space: nowrap; }
 .stack { display: grid; gap: 16px; }
 label { display: grid; gap: 6px; color: var(--ink); font-weight: 650; font-size: .89rem; }
 label small { color: var(--secondary); font-weight: 400; }
-input, select { width: 100%; padding: 10px; border: 1px solid #b9cbc0; border-radius: 6px; min-height: 41px; color: var(--ink); background: white; }
+input, select, textarea { width: 100%; padding: 10px; border: 1px solid #b9cbc0; border-radius: 6px; min-height: 41px; color: var(--ink); background: white; }
+.request-target { display: grid; grid-template-columns: minmax(6rem, auto) minmax(0, 1fr); gap: 12px; align-items: start; }
+.request-config { min-width: 0; border: 1px solid var(--line); border-radius: 8px; }
+.request-tabs { display: flex; flex-wrap: wrap; gap: 4px; padding: 5px; border-bottom: 1px solid var(--line); background: #f6f9f7; }
+.request-tab { border: 1px solid transparent; background: transparent; color: var(--secondary); border-radius: 5px; padding: 8px 9px; font-weight: 650; font-size: .86rem; }
+.request-tab[aria-pressed="true"] { color: var(--brand); background: white; border-color: var(--line); }
+.request-content { padding: 12px; }
+.request-row { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 2fr) auto; align-items: end; gap: 8px; }
+.request-assertion { display: grid; gap: 10px; border: 1px solid var(--line); border-radius: 6px; padding: 10px; min-width: 0; margin: 0; }
+.request-assertion legend { color: var(--secondary); font-size: .8rem; padding-inline: 4px; }
+.request-content textarea { min-height: 100px; resize: vertical; font-family: ui-monospace, monospace; }
+@media (max-width: 460px) {
+  .request-target, .request-row { grid-template-columns: minmax(0, 1fr); }
+}
 .form-grid, .detail-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 14px; }
 .detail-grid { margin: 0 0 15px; grid-template-columns: repeat(3, minmax(0, 1fr)); }
 .detail-grid dt { color: var(--secondary); font-size: .86rem; margin-bottom: 4px; }

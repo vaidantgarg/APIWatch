@@ -15,10 +15,18 @@ from backend.db import get_db
 from backend.main import create_app
 
 SCENARIO_URL = "https://example.com/health"
-SCENARIO_OPTIONS = Settings(jwt_secret="integration-test-session-key-123456789", approved_urls=[SCENARIO_URL])
+SCENARIO_OPTIONS = Settings(
+    _env_file=None,
+    jwt_secret="integration-test-session-key-123456789",
+    approved_urls=[SCENARIO_URL],
+    approved_write_methods={},
+    monitor_credentials={},
+    gemini_api_key=None,
+    gemini_model="",
+)
 
 
-def new_test_database(sqlite_path: Path | None = None):
+def new_test_database(sqlite_path: Path | None = None, revision: str = "head"):
     test_url = os.environ.get("APIWATCH_TEST_POSTGRES_URL")
     if test_url:
         # This optional URL must point to a disposable test cluster.
@@ -36,7 +44,7 @@ def new_test_database(sqlite_path: Path | None = None):
     config = Config("alembic.ini")
     with engine.begin() as connection:
         config.attributes["connection"] = connection
-        command.upgrade(config, "head")
+        command.upgrade(config, revision)
     return engine, sessionmaker(engine, expire_on_commit=False)
 
 

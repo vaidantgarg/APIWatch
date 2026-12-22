@@ -21,4 +21,6 @@
 
 ## Learner confirmation
 
+The configurable monitor enhancement adds three examples to study. Follow `MonitorInput` and `RequestConfig` to see how a saved request is validated, `read_response()` to see how an HTTP request is assembled, and migration `0002` to see how existing rows gain compatible defaults.
+
 Personal understanding and independent verification are pending. Start with the developer guide and reproduce the controlled demo. Explain one backend request and one incident transition in your own words. Record demonstrated understanding here after confirmation.

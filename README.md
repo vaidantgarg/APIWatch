@@ -54,6 +54,27 @@ Create an application role and an application-owned database. Copy `.env.example
 - Set `APIWATCH_SMTP_HOST`, `APIWATCH_SMTP_PORT`, and `APIWATCH_SMTP_FROM` for STARTTLS email. Add SMTP username and password if required. In-app alerts are available independently. Pending email stays queued when SMTP is unconfigured.
 - Set `APIWATCH_GEMINI_API_KEY` and `APIWATCH_GEMINI_MODEL` for an approved Gemini model and key. Gemini selects summary emphasis and investigation steps from a bounded schema. APIWatch inserts actual recorded statistics.
 
+### Configure a synthetic request
+
+Add or edit a monitor, choose a method, and use **Params**, **Headers**, **Authorization**, **Body**, and **Assertions**. Enter the approved base URL in the endpoint field and add query parameters under **Params**. Existing monitors use GET. HEAD supports status checks. POST, PUT, and PATCH require an explicit method approval for an endpoint you control and have verified to be non-destructive.
+
+For an authorized test endpoint, replace the example URL below in the root `.env`. Restart the API and worker after changing these settings.
+
+```dotenv
+APIWATCH_APPROVED_URLS=["https://qa.example.com/probe"]
+APIWATCH_APPROVED_WRITE_METHODS={"https://qa.example.com/probe":["POST"]}
+```
+
+For an authenticated HTTPS endpoint, add a server-side credential reference to the same ignored `.env`. In this example, the monitor owner must sign in with `tester@example.com`. The form uses the reference name `qa-probe`. The secret value stays on the server.
+
+```dotenv
+APIWATCH_MONITOR_CREDENTIALS={"qa-probe":{"owner_email":"tester@example.com","url":"https://qa.example.com/probe","kind":"bearer","secret":"replace-locally"}}
+```
+
+For **API key** authentication, set `kind` to `api_key` and optionally add `header_name` (default `X-API-Key`). For **Basic** authentication, set `kind` to `basic`, add `username`, and put the password in `secret`. Each reference is scoped to one account and one exact HTTPS URL. Use dummy credentials and sample payloads with public mock services.
+
+A POST body such as `{"sample":true}` sends JSON. JSON assertions use dotted paths such as `result.items.0.ok`. Use the JSON literal `true` for an equality check or plain text for **Response contains text**. With no assertions the worker reads response headers only. It reads at most 64 KiB for assertions and retains only the status, latency, and result code. See the [requirements](docs/PROJECT_REQUIREMENTS.md) for outcome rules and limits.
+
 ## Test
 
 ```powershell

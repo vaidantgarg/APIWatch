@@ -3,15 +3,17 @@ import { lazy, Suspense, useState, type FormEvent } from 'react'
 import { Link, useNavigate, useParams } from 'react-router-dom'
 import {
   dateTime, displayLabel, request, useResource, type Dashboard, type History,
-  type Metrics, type Monitor, type MonitorInput,
+  type Method, type Metrics, type Monitor, type MonitorInput,
 } from './api'
+import { RequestEditor, buildRequestConfig, emptyRequest, requestDraft } from './RequestEditor'
 import { AddMonitorLink, Empty, Feedback, PageHeading, Status } from './ui'
 
 const LatencyChart = lazy(() => import('./LatencyChart'))
 const demoMode = import.meta.env.DEV && import.meta.env.MODE === 'demo'
 
 const initialMonitor: MonitorInput = {
-  name: '', url: '', intervalMinutes: 5, expectedStatus: 200, timeoutMs: 5000, latencyThresholdMs: 1000,
+  name: '', url: '', method: 'GET', requestConfig: emptyRequest, intervalMinutes: 5,
+  expectedStatus: 200, timeoutMs: 5000, latencyThresholdMs: 1000,
 }
 
 export function MonitorTable({ monitors }: { monitors: Monitor[] }) {
@@ -23,7 +25,7 @@ export function MonitorTable({ monitors }: { monitors: Monitor[] }) {
     <thead><tr><th>Monitor</th><th>Status</th><th>Interval</th><th>Next check</th><th aria-label="Open monitor" /></tr></thead>
     <tbody>{monitors.map((monitor) => <tr key={monitor.id}>
       <td><Link className="row-link" to={`/monitors/${monitor.id}`}>{monitor.name}</Link>
-        <span className="endpoint">{monitor.url}</span></td>
+        <span className="endpoint"><strong>{monitor.method}</strong> {monitor.url}</span></td>
       <td><Status value={monitor.state} /></td><td>{monitor.intervalMinutes} min</td>
       <td>{monitor.paused ? '—' : dateTime(monitor.nextCheckAt)}</td>
       <td><Link aria-label={`Open ${monitor.name}`} className="icon-link" to={`/monitors/${monitor.id}`}>
@@ -79,8 +81,10 @@ export function MonitorForm({ monitor }: { monitor?: Monitor }) {
   const navigate = useNavigate()
   const [error, setError] = useState('')
   const [pending, setPending] = useState(false)
+  const [requestFields, setRequestFields] = useState(() => requestDraft(monitor?.requestConfig ?? emptyRequest))
   const [values, setValues] = useState<MonitorInput>(monitor ? {
-    name: monitor.name, url: monitor.url, intervalMinutes: monitor.intervalMinutes,
+    name: monitor.name, url: monitor.url, method: monitor.method, requestConfig: monitor.requestConfig,
+    intervalMinutes: monitor.intervalMinutes,
     expectedStatus: monitor.expectedStatus, timeoutMs: monitor.timeoutMs, latencyThresholdMs: monitor.latencyThresholdMs,
   } : initialMonitor)
 
@@ -93,9 +97,10 @@ export function MonitorForm({ monitor }: { monitor?: Monitor }) {
     setPending(true)
     setError('')
     try {
+      const requestConfig = buildRequestConfig(values.method, requestFields)
       const result = await request<Monitor>(monitor ? `/monitors/${monitor.id}` : '/monitors', {
         method: monitor ? 'PATCH' : 'POST',
-        body: JSON.stringify(values),
+        body: JSON.stringify({ ...values, requestConfig }),
       })
       navigate(`/monitors/${result.id}`, { state: { message: monitor ? 'Monitor updated.' : 'Monitor created.' } })
     } catch (failure) {
@@ -110,10 +115,16 @@ export function MonitorForm({ monitor }: { monitor?: Monitor }) {
     <PageHeading title={monitor ? 'Edit monitor' : 'Add monitor'} subtitle="Configure how APIWatch checks an approved endpoint." />
     <form onSubmit={submit} className="panel form-panel stack">
       <label>Monitor name<input required maxLength={100} value={values.name} onChange={(event) => update('name', event.target.value)} /></label>
-      <label>Endpoint URL<input required type="url" maxLength={2048} value={values.url}
-        onChange={(event) => update('url', event.target.value)} placeholder="https://api.example.com/health" />
-        <small>Use an exact URL configured in the server allowlist.</small>
-      </label>
+      <div className="request-target">
+        <label>HTTP method<select value={values.method} onChange={(event) => update('method', event.target.value as Method)}>
+          <option>GET</option><option>HEAD</option><option>POST</option><option>PUT</option><option>PATCH</option>
+        </select></label>
+        <label>Endpoint URL<input required type="url" maxLength={2048} value={values.url}
+          onChange={(event) => update('url', event.target.value)} placeholder="https://api.example.com/health" />
+          <small>Use an approved base URL. POST, PUT, and PATCH also require method approval.</small>
+        </label>
+      </div>
+      <RequestEditor method={values.method} value={requestFields} onChange={setRequestFields} />
       <div className="form-grid">
         <label>Check interval<select value={values.intervalMinutes} onChange={(event) => update('intervalMinutes', Number(event.target.value))}>
           <option value={1}>Every minute</option><option value={5}>Every 5 minutes</option><option value={15}>Every 15 minutes</option>
@@ -218,9 +229,9 @@ export function MonitorDetails({ message }: { message?: string }) {
 
   return <>
     <Link className="back-link" to="/monitors"><ArrowLeft size={16} /> Monitors</Link>
-    <PageHeading title={data.name} subtitle={data.url} actions={<>
+    <PageHeading title={data.name} subtitle={`${data.method} ${data.url}`} actions={<>
       <Status value={data.archivedAt ? 'ARCHIVED' : data.state} />
-      {demoMode && data.state === 'UNKNOWN' && !data.paused && !data.archivedAt &&
+      {demoMode && data.method === 'GET' && data.state === 'UNKNOWN' && !data.paused && !data.archivedAt &&
         <button className="button primary" type="button" disabled={pending} onClick={runSampleChecks}>
           <Play size={16} /> Run sample checks
         </button>}

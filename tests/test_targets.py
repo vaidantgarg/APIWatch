@@ -30,6 +30,24 @@ def test_dns_requires_all_addresses_public(monkeypatch):
     assert targets.resolve_public("example.com", 443, 1) == "8.8.8.8"
 
 
+@pytest.mark.parametrize(("ipv4_answers", "expected"), [
+    (["8.8.8.8"], "8.8.8.8"),
+    ([], None),
+    (["1.1.1.1"], None),
+    (["8.8.8.8", "192.168.1.1"], None),
+])
+def test_dns64_discards_only_a_duplicate_native_answer(monkeypatch, ipv4_answers, expected):
+    answers = [(socket.AF_INET6, socket.SOCK_STREAM, 6, "", ("64:ff9b::808:808", 443, 0, 0))]
+    answers.extend((socket.AF_INET, socket.SOCK_STREAM, 6, "", (ip, 443)) for ip in ipv4_answers)
+    monkeypatch.setattr(socket, "getaddrinfo", lambda *args, **kwargs: answers)
+
+    if expected is None:
+        with pytest.raises(targets.TargetRejected):
+            targets.resolve_public("example.com", 443, 1)
+    else:
+        assert targets.resolve_public("example.com", 443, 1) == expected
+
+
 def test_request_pins_address_keeps_tls_host_and_does_not_follow_redirect(monkeypatch):
     requests = []
 
@@ -44,8 +62,11 @@ def test_request_pins_address_keeps_tls_host_and_does_not_follow_redirect(monkey
         return original(transport=httpx.MockTransport(responder), **kwargs)
 
     monkeypatch.setattr(targets.httpx, "AsyncClient", mock_client)
-    result = asyncio.run(targets.read_status(httpx.URL("https://example.com/health"), "2606:4700::1111", 1))
-    assert result == 302 and len(requests) == 1
+    result = asyncio.run(targets.read_response(
+        httpx.URL("https://example.com/health"), "2606:4700::1111", 1,
+        method="GET", config=targets.RequestConfig(), auth_headers={}, auth=None, expected_status=200,
+    ))
+    assert result == (302, None) and len(requests) == 1
     assert requests[0].url.host == "2606:4700::1111"
     assert requests[0].headers["Host"] == "example.com"
     assert requests[0].extensions["sni_hostname"] == "example.com"
