@@ -7,6 +7,7 @@ from backend.models import CheckResult, Incident, Monitor, Notification
 
 FAILURES_TO_OPEN = 2
 SLOW_CHECKS_TO_OPEN = 3
+DOWNTIME_FAILURES = {"unexpected_status", "dns", "connection", "timeout"}
 
 
 def enqueue_alert(db: Session, monitor: Monitor, incident: Incident, event_type: str, now: datetime) -> None:
@@ -40,6 +41,10 @@ def close_incident(
 
 
 def apply_incident_rules(db: Session, monitor: Monitor, result: CheckResult) -> None:
+    if not result.success and result.error_type not in DOWNTIME_FAILURES:
+        monitor.failure_streak = 0
+        monitor.slow_streak = 0
+        return
     current = {
         incident.kind: incident
         for incident in db.scalars(select(Incident).where(

@@ -4,14 +4,16 @@ from concurrent.futures import ThreadPoolExecutor
 from datetime import UTC, datetime, timedelta
 
 from apscheduler.schedulers.blocking import BlockingScheduler
+from pydantic import ValidationError
 from sqlalchemy import delete, select, text
 from sqlalchemy.orm import Session, sessionmaker
 
 from backend.config import Settings, get_settings
 from backend.db import session_factory
 from backend.incidents import apply_incident_rules
-from backend.models import CheckResult, MissedChecks, Monitor, as_utc, utc_now
+from backend.models import CheckResult, MissedChecks, Monitor, User, as_utc, utc_now
 from backend.notifications import EMAIL_BATCH_SIZE, deliver_next, smtp_sender
+from backend.request_config import RequestConfig
 from backend.targets import Observation, normalize_url, observe
 
 logger = logging.getLogger(__name__)
@@ -20,12 +22,27 @@ EMAIL_POLL_SECONDS = 15
 Observer = Callable[[str, int, list[str]], Observation]
 
 
+def observe_saved_monitor(db: Session, monitor: Monitor, settings: Settings) -> Observation:
+    try:
+        config = RequestConfig.model_validate(monitor.request_config)
+    except ValidationError:
+        return Observation(None, 0, "request_configuration")
+    owner_email = ""
+    if config.authorization.kind != "none":
+        owner_email = db.scalar(select(User.email).where(User.id == monitor.user_id)) or ""
+    return observe(
+        monitor.url, monitor.timeout_ms, settings.approved_urls,
+        method=monitor.method, request_config=config, expected_status=monitor.expected_status,
+        settings=settings, owner_email=owner_email,
+    )
+
+
 def check_monitor(
     db: Session,
     monitor_id: int,
     now: datetime,
     settings: Settings,
-    observer: Observer = observe,
+    observer: Observer | None = None,
 ) -> bool:
     monitor = db.scalar(
         select(Monitor).where(
@@ -46,16 +63,21 @@ def check_monitor(
     if missed:
         db.add(MissedChecks(monitor_id=monitor.id, first_scheduled_at=first_due, count=missed))
 
-    observation = observer(monitor.url, monitor.timeout_ms, settings.approved_urls)
-    success = observation.error_type is None and observation.status_code == monitor.expected_status
+    observation = (
+        observer(monitor.url, monitor.timeout_ms, settings.approved_urls)
+        if observer is not None else observe_saved_monitor(db, monitor, settings)
+    )
+    error_type = observation.error_type
+    if error_type is None and observation.status_code != monitor.expected_status:
+        error_type = "authentication_failed" if observation.status_code in {401, 403} else "unexpected_status"
     result = CheckResult(
         monitor_id=monitor.id,
         scheduled_at=scheduled_at,
         checked_at=max(now, utc_now()),
         status_code=observation.status_code,
         latency_ms=observation.latency_ms,
-        success=success,
-        error_type=observation.error_type or (None if success else "unexpected_status"),
+        success=error_type is None,
+        error_type=error_type,
     )
     db.add(result)
     apply_incident_rules(db, monitor, result)
@@ -99,6 +121,7 @@ def prune_history(sessions: sessionmaker[Session], settings: Settings) -> None:
 
 def main() -> None:
     logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(name)s %(message)s")
+    logging.getLogger("httpx").setLevel(logging.WARNING)
     settings = get_settings()
     for url in settings.approved_urls:
         normalize_url(url)

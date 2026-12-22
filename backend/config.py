@@ -1,16 +1,30 @@
 from functools import lru_cache
 from os import environ
+from typing import Literal
 
-from pydantic import Field, SecretStr
+from pydantic import BaseModel, ConfigDict, Field, SecretStr
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 
+class MonitorCredential(BaseModel):
+    model_config = ConfigDict(extra="forbid", hide_input_in_errors=True)
+
+    owner_email: str
+    url: str
+    kind: Literal["bearer", "api_key", "basic"]
+    secret: SecretStr
+    username: SecretStr | None = None
+    header_name: str = "X-API-Key"
+
+
 class Settings(BaseSettings):
-    model_config = SettingsConfigDict(env_prefix="APIWATCH_", env_file=".env", extra="ignore")
+    model_config = SettingsConfigDict(env_prefix="APIWATCH_", env_file=".env", extra="ignore", hide_input_in_errors=True)
 
     database_url: SecretStr | None = None
     jwt_secret: SecretStr | None = None
     approved_urls: list[str] = Field(default_factory=list)
+    approved_write_methods: dict[str, list[Literal["POST", "PUT", "PATCH"]]] = Field(default_factory=dict)
+    monitor_credentials: dict[str, MonitorCredential] = Field(default_factory=dict, repr=False)
     monitor_limit: int = Field(default=20, ge=1, le=100)
     retention_days: int = Field(default=90, ge=1, le=365)
     worker_concurrency: int = Field(default=4, ge=1, le=16)

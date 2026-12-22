@@ -44,8 +44,11 @@ def test_request_pins_address_keeps_tls_host_and_does_not_follow_redirect(monkey
         return original(transport=httpx.MockTransport(responder), **kwargs)
 
     monkeypatch.setattr(targets.httpx, "AsyncClient", mock_client)
-    result = asyncio.run(targets.read_status(httpx.URL("https://example.com/health"), "2606:4700::1111", 1))
-    assert result == 302 and len(requests) == 1
+    result = asyncio.run(targets.read_response(
+        httpx.URL("https://example.com/health"), "2606:4700::1111", 1,
+        method="GET", config=targets.RequestConfig(), auth_headers={}, auth=None, expected_status=200,
+    ))
+    assert result == (302, None) and len(requests) == 1
     assert requests[0].url.host == "2606:4700::1111"
     assert requests[0].headers["Host"] == "example.com"
     assert requests[0].extensions["sni_hostname"] == "example.com"

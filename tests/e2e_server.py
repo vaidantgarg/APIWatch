@@ -15,11 +15,15 @@ from backend.models import CheckResult, utc_now
 from backend.monitors import owned_monitor
 from backend.targets import Observation
 from backend.worker import check_monitor
-from tests.support import SCENARIO_OPTIONS, new_test_database, test_application
+from tests.support import SCENARIO_OPTIONS, SCENARIO_URL, new_test_database, test_application
 
+REQUEST_FORM_URL = "https://example.com/request"
 demo_directory = TemporaryDirectory(prefix="apiwatch-demo-", ignore_cleanup_errors=True)
 engine, sessions = new_test_database(Path(demo_directory.name) / "demo.sqlite3")
-app = test_application(sessions)
+app = test_application(sessions, SCENARIO_OPTIONS.model_copy(update={
+    "approved_urls": [SCENARIO_URL, REQUEST_FORM_URL],
+    "approved_write_methods": {REQUEST_FORM_URL: ["POST"]},
+}))
 
 
 @atexit.register
@@ -44,6 +48,8 @@ app.dependency_overrides[get_insight_provider] = test_provider
 @app.post("/api/test-scenario/{monitor_id}", include_in_schema=False)
 def run_test_scenario(monitor_id: int, user: CurrentUser, db: Database) -> dict[str, str]:
     monitor = owned_monitor(db, user.id, monitor_id, lock=True)
+    if monitor.method != "GET" or monitor.url != SCENARIO_URL:
+        raise HTTPException(422, "Use the GET workshop endpoint for this scenario.")
     existing_check = db.scalar(select(CheckResult.id).where(CheckResult.monitor_id == monitor_id).limit(1))
     if monitor.paused or monitor.state != "UNKNOWN" or existing_check is not None:
         raise HTTPException(409, "Start with a new, active test monitor.")

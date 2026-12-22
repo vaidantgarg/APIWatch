@@ -1,10 +1,29 @@
 import { useEffect, useState } from 'react'
 
 export type State = 'UP' | 'DOWN' | 'DEGRADED' | 'UNKNOWN' | 'PAUSED'
+export type Method = 'GET' | 'HEAD' | 'POST' | 'PUT' | 'PATCH'
+export type Json = null | boolean | number | string | Json[] | { [key: string]: Json }
+export type AuthKind = 'none' | 'bearer' | 'api_key' | 'basic'
+export type AssertionKind = 'json_equals' | 'json_exists' | 'contains_text'
+
+export interface RequestEntry {
+  name: string
+  value: string
+}
+
+export interface RequestConfig {
+  params: RequestEntry[]
+  headers: RequestEntry[]
+  authorization: { kind: AuthKind; credentialRef?: string | null }
+  jsonBody: Json
+  assertions: { kind: AssertionKind; path?: string | null; value?: Json }[]
+}
 
 export interface MonitorInput {
   name: string
   url: string
+  method: Method
+  requestConfig: RequestConfig
   intervalMinutes: number
   expectedStatus: number
   timeoutMs: number

@@ -11,6 +11,7 @@ from backend.auth import CurrentUser
 from backend.db import AppSettings, Database
 from backend.incidents import close_incident
 from backend.models import Incident, Monitor, User, utc_now
+from backend.request_config import Method, RequestConfig, RequestPolicyError, authorize_request
 from backend.targets import TargetRejected, approved_url
 
 router = APIRouter(prefix="/api/monitors", tags=["monitors"])
@@ -31,13 +32,16 @@ class MonitorInput(ApiModel):
 
     name: MonitorName
     url: MonitorUrl
+    method: Method = "GET"
+    request_config: RequestConfig = Field(default_factory=RequestConfig)
     interval_minutes: Interval
     expected_status: StatusCode = 200
     timeout_ms: Timeout = 5000
     latency_threshold_ms: Threshold = 1000
 
     @model_validator(mode="after")
-    def validate_timeout(self) -> "MonitorInput":
+    def validate_constraints(self) -> "MonitorInput":
+        self.request_config.validate_method(self.method)
         if self.timeout_ms >= self.interval_minutes * 60_000:
             raise ValueError("Timeout must be shorter than the interval.")
         return self
@@ -48,6 +52,8 @@ class MonitorUpdate(ApiModel):
 
     name: MonitorName | None = None
     url: MonitorUrl | None = None
+    method: Method | None = None
+    request_config: RequestConfig | None = None
     interval_minutes: Interval | None = None
     expected_status: StatusCode | None = None
     timeout_ms: Timeout | None = None
@@ -78,10 +84,12 @@ def owned_monitor(
     return monitor
 
 
-def validate_target(raw: str, settings: AppSettings) -> str:
+def validate_monitor_request(data: MonitorInput, settings: AppSettings, owner: User) -> str:
     try:
-        return str(approved_url(raw, settings.approved_urls))
-    except TargetRejected as error:
+        url = approved_url(data.url, settings.approved_urls)
+        authorize_request(url, data.method, data.request_config, settings, owner.email)
+        return str(url)
+    except (TargetRejected, RequestPolicyError) as error:
         raise HTTPException(422, str(error)) from error
 
 
@@ -93,7 +101,7 @@ def list_monitors(db: Database, user: CurrentUser) -> list[Monitor]:
 
 @router.post("", response_model=MonitorView, status_code=201)
 def add_monitor(data: MonitorInput, db: Database, user: CurrentUser, settings: AppSettings) -> Monitor:
-    url = validate_target(data.url, settings)
+    url = validate_monitor_request(data, settings, user)
     db.execute(select(User.id).where(User.id == user.id).with_for_update())
     count = db.scalar(
         select(func.count()).select_from(Monitor).where(
@@ -102,7 +110,7 @@ def add_monitor(data: MonitorInput, db: Database, user: CurrentUser, settings: A
     )
     if count is not None and count >= settings.monitor_limit:
         raise HTTPException(409, "Monitor limit reached.")
-    monitor = Monitor(user_id=user.id, **data.model_dump(exclude={"url"}), url=url)
+    monitor = Monitor(user_id=user.id, **data.model_dump(mode="json", exclude={"url"}), url=url)
     db.add(monitor)
     db.commit()
     return monitor
@@ -122,14 +130,15 @@ def update_monitor(
     if any(value is None for value in changes.values()):
         raise HTTPException(422, "Monitor settings cannot be null.")
     settings_changes = {key: value for key, value in changes.items() if key != "paused"}
-    previous = MonitorInput.model_validate(monitor).model_dump()
+    previous = MonitorInput.model_validate(monitor).model_dump(mode="json")
     try:
         merged = MonitorInput.model_validate(previous | settings_changes)
     except ValidationError as error:
         raise HTTPException(422, "Invalid monitor settings.") from error
-    if "url" in settings_changes:
-        merged.url = validate_target(merged.url, settings)
-    reset_streaks = any(previous[key] != getattr(merged, key) for key in settings_changes if key != "name")
+    if {"url", "method", "request_config"}.intersection(settings_changes):
+        merged.url = validate_monitor_request(merged, settings, user)
+    merged_values = merged.model_dump(mode="json")
+    reset_streaks = any(previous[key] != merged_values[key] for key in settings_changes if key != "name")
     paused = changes.get("paused", monitor.paused)
     if reset_streaks or (monitor.paused and not paused):
         monitor.next_check_at = utc_now()
@@ -138,7 +147,7 @@ def update_monitor(
     if paused:
         monitor.state = "PAUSED"
     monitor.paused = paused
-    for field, value in merged.model_dump().items():
+    for field, value in merged_values.items():
         setattr(monitor, field, value)
     db.commit()
     return monitor

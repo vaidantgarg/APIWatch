@@ -9,6 +9,16 @@ from urllib.parse import urlsplit
 
 import httpx
 
+from backend.config import Settings
+from backend.request_config import (
+    MAX_ASSERTION_BODY,
+    RequestConfig,
+    RequestPolicyError,
+    assertions_pass,
+    authorize_request,
+    encode_json,
+)
+
 DNS_WORKERS = 4
 TRANSLATION_NETWORKS = (IPv6Network("64:ff9b::/96"), IPv6Network("64:ff9b:1::/48"))
 resolver_pool = ThreadPoolExecutor(max_workers=DNS_WORKERS, thread_name_prefix="apiwatch-dns")
@@ -91,41 +101,103 @@ class Observation:
     error_type: str | None
 
 
-async def read_status(url: httpx.URL, address: str, timeout: float) -> int:
+async def read_response(
+    url: httpx.URL,
+    address: str,
+    timeout: float,
+    *,
+    method: str,
+    config: RequestConfig,
+    auth_headers: dict[str, str],
+    auth: httpx.Auth | None,
+    expected_status: int,
+) -> tuple[int | None, str | None]:
     authority = url.netloc.decode("ascii")
     pinned_host = f"[{address}]" if ":" in address else address
     pinned_url = url.copy_with(host=pinned_host)
-    async with asyncio.timeout(timeout):
-        async with httpx.AsyncClient(follow_redirects=False, trust_env=False) as client:
-            request = client.build_request(
-                "GET",
-                pinned_url,
-                headers={"Host": authority},
-                extensions={"sni_hostname": url.raw_host.decode("ascii")},
-                timeout=timeout,
-            )
-            response = await client.send(request, stream=True)
-            try:
-                return response.status_code
-            finally:
-                await response.aclose()
+    headers = httpx.Headers([(header.name, header.value) for header in config.headers])
+    headers.update(auth_headers)
+    headers.update({"Host": authority, "Accept-Encoding": "identity"})
+    body = None
+    if config.json_body is not None:
+        body = encode_json(config.json_body)
+        headers["Content-Type"] = "application/json"
+    status = None
+    try:
+        async with asyncio.timeout(timeout):
+            async with httpx.AsyncClient(follow_redirects=False, trust_env=False) as client:
+                request = client.build_request(
+                    method,
+                    pinned_url,
+                    headers=headers,
+                    params=[(param.name, param.value) for param in config.params],
+                    content=body,
+                    extensions={"sni_hostname": url.raw_host.decode("ascii")},
+                    timeout=timeout,
+                )
+                response = await client.send(request, stream=True, auth=auth)
+                try:
+                    status = response.status_code
+                    if status != expected_status or not config.assertions:
+                        return status, None
+                    return status, await check_response_body(response, config)
+                finally:
+                    await response.aclose()
+    except (TimeoutError, httpx.TimeoutException):
+        return status, "timeout"
+    except httpx.LocalProtocolError:
+        return status, "request_configuration"
+    except httpx.HTTPError:
+        return status, "connection"
 
 
-def observe(raw_url: str, timeout_ms: int, allowlist: list[str]) -> Observation:
+async def check_response_body(response: httpx.Response, config: RequestConfig) -> str | None:
+    if response.headers.get("Content-Encoding", "identity").lower() != "identity":
+        return "unsupported_response_encoding"
+    chunks = bytearray()
+    async for chunk in response.aiter_raw():
+        if len(chunks) + len(chunk) > MAX_ASSERTION_BODY:
+            return "response_too_large"
+        chunks.extend(chunk)
+    try:
+        text = chunks.decode(response.encoding or "utf-8")
+    except (UnicodeError, LookupError):
+        return "response_assertion_failed"
+    return None if assertions_pass(config.assertions, text) else "response_assertion_failed"
+
+
+def observe(
+    raw_url: str, timeout_ms: int, allowlist: list[str], *,
+    method: str = "GET", request_config: RequestConfig | None = None, expected_status: int = 200,
+    settings: Settings | None = None, owner_email: str = "",
+) -> Observation:
     start = monotonic()
     deadline = start + timeout_ms / 1000
     status = None
     error_type = None
     try:
         url = approved_url(raw_url, allowlist)
+        config = request_config or RequestConfig()
+        if settings is None:
+            config.validate_method(method)
+            if method not in {"GET", "HEAD"} or config.authorization.kind != "none":
+                raise RequestPolicyError("Configured requests require server authorization.")
+            auth_headers, auth = {}, None
+        else:
+            auth_headers, auth = authorize_request(url, method, config, settings, owner_email)
         port = url.port or (443 if url.scheme == "https" else 80)
         address = resolve_public(url.raw_host.decode("ascii"), port, deadline - monotonic())
         remaining = deadline - monotonic()
         if remaining <= 0:
             raise TimeoutError
-        status = asyncio.run(read_status(url, address, remaining))
+        status, error_type = asyncio.run(read_response(
+            url, address, remaining, method=method, config=config,
+            auth_headers=auth_headers, auth=auth, expected_status=expected_status,
+        ))
     except TargetRejected:
         error_type = "target_rejected"
+    except (RequestPolicyError, httpx.LocalProtocolError, UnicodeError):
+        error_type = "request_configuration"
     except socket.gaierror:
         error_type = "dns"
     except (FutureTimeout, httpx.TimeoutException):

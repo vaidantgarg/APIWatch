@@ -8,7 +8,7 @@
 | `backend/config.py`, `backend/db.py` | Load secrets and settings from the environment. Open one SQLAlchemy session per request or worker transaction. |
 | `backend/models.py`, `migrations/versions/0001_create_apiwatch_schema.py` | Define entities and the initial versioned PostgreSQL schema. |
 | `backend/auth.py`, `backend/monitors.py` | Implement accounts, signed bearer tokens, ownership checks, and monitor operations. |
-| `backend/worker.py`, `backend/targets.py` | Run scheduled, bounded checks and enforce the network policy at connection time. |
+| `backend/worker.py`, `backend/request_config.py`, `backend/targets.py` | Run scheduled checks, authorize request options, and enforce the network policy at connection time. |
 | `backend/incidents.py`, `backend/notifications.py` | Apply deterministic rules and handle alerts, email attempts, and retries. |
 | `backend/analytics.py`, `backend/insights.py` | Query persisted history, calculate metrics, and generate grounded incident summaries. |
 | `frontend/src` | React views, route navigation, API client, chart, and styles. |
@@ -30,11 +30,11 @@ One user owns many monitors. Each monitor owns many checks, missed slot groups, 
 
 `main()` in `backend/worker.py` schedules `poll_monitors()`, `poll_email()` if configured, and `prune_history()`. Each check locks one due monitor with `SKIP LOCKED`. The worker records missed slots and advances the schedule, samples the approved URL, stores the result, and commits with any incident transitions and alerts. If the transaction fails, the slot remains eligible for another pass.
 
-`observe()` resolves every address before dialing a selected public IP. `read_status()` sends the original host as HTTP authority and TLS server name. Each observation checks approval again, disables redirects and proxies, and stops at response headers.
+`observe_saved_monitor()` loads the configured method, parameters, headers, and optional body and assertions. `observe()` checks approval again, resolves and pins a public IP, and calls `read_response()`. The request keeps the original HTTP authority and TLS server name. Credential values are resolved by account and target on demand. The worker disables redirects and proxies, and reads the body only for bounded assertions.
 
 ## Incident and integration flow
 
-- `apply_incident_rules()` tracks consecutive unsuccessful and slow successful checks. Two failures open DOWN. Three slow successes open DEGRADED. A successful HTTP check recovers DOWN. A successful check at or below the threshold recovers DEGRADED.
+- `apply_incident_rules()` tracks consecutive availability failures and slow successful checks. Two availability failures open DOWN. Unexpected auth failures, configuration errors, rejected targets, and failed assertions break the downtime streak. Three slow successes open DEGRADED. A successful check recovers DOWN. A successful check at or below the threshold recovers DEGRADED.
 - `enqueue_alert()` creates in-app and email records inside the transaction. `deliver_next()` claims a pending email with a row lock, records the attempt, and calls the sender. SMTP failure can be retried three times.
 - `calculate_metrics()` uses SQL aggregates over recorded samples. A sample that returns the expected status contributes to uptime and latency, even if its latency crosses the degradation threshold.
 - `incident_insights()` reads bounded aggregate values. Gemini returns validated selections. `grounded_summary()` inserts recorded numbers into the summary and maps suggestions to approved text. Provider errors are returned to the summary request independently from worker processing.
