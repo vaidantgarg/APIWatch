@@ -73,17 +73,25 @@ def test_incident_metrics_notifications_and_provider_failure(call, sessions, tes
     owner = register_and_login(call)
     monitor_id = create_monitor(call, owner)
     route = f"/monitors/{monitor_id}"
-    assert call("GET", f"{route}/metrics", headers=owner).json()["uptime"] is None
+    empty_metrics = call("GET", f"{route}/metrics", headers=owner).json()
+    assert empty_metrics == {
+        "completed": 0, "successful": 0, "uptime": None, "failurePercentage": None,
+        "averageLatencyMs": None, "minLatencyMs": None, "maxLatencyMs": None,
+    }
     now = utc_now()
-    for offset, status in enumerate([200, 500, 500, 500, 200]):
+    samples = [(200, 80), (500, 900), (500, 1000), (500, 1100), (200, 120)]
+    for offset, (status, latency) in enumerate(samples):
         with sessions.begin() as db:
             assert check_monitor(
                 db, monitor_id, now + timedelta(minutes=offset), SCENARIO_OPTIONS,
-                lambda *args: Observation(status, 100, None),
+                lambda *args: Observation(status, latency, None),
             )
     time_range = {"end": (now + timedelta(minutes=10)).isoformat()}
     metrics = call("GET", f"{route}/metrics", headers=owner, params=time_range).json()
-    assert metrics["completed"] == 5 and metrics["uptime"] == 40 and metrics["averageLatencyMs"] == 100
+    assert metrics == {
+        "completed": 5, "successful": 2, "uptime": 40, "failurePercentage": 60,
+        "averageLatencyMs": 100, "minLatencyMs": 80, "maxLatencyMs": 120,
+    }
     history = call("GET", f"{route}/checks", headers=owner, params=time_range | {"limit": 2}).json()
     assert history["total"] == 5 and len(history["items"]) == 2
     incidents = call("GET", "/incidents", headers=owner, params=time_range).json()

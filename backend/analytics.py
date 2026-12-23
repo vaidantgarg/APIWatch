@@ -91,21 +91,25 @@ def in_window(monitor_id: int, start: datetime, end: datetime) -> tuple:
 
 def calculate_metrics(db: Session, monitor_id: int, start: datetime, end: datetime) -> Metrics:
     successful_latency = case((CheckResult.success.is_(True), CheckResult.latency_ms))
-    total, successful, average, minimum, maximum = db.execute(select(
-        func.count(CheckResult.id),
-        func.count(successful_latency),
-        func.avg(successful_latency),
-        func.min(successful_latency),
-        func.max(successful_latency),
-    ).where(*in_window(monitor_id, start, end))).one()
+    summary_query = select(
+        func.count(CheckResult.id).label("completed_checks"),
+        func.count(successful_latency).label("successful_checks"),
+        func.avg(successful_latency).label("average_latency_ms"),
+        func.min(successful_latency).label("min_latency_ms"),
+        func.max(successful_latency).label("max_latency_ms"),
+    ).where(*in_window(monitor_id, start, end))
+    summary = db.execute(summary_query).one()
+    completed = summary.completed_checks
+    successful = summary.successful_checks
+    average_latency = summary.average_latency_ms
     return Metrics(
-        completed=total,
+        completed=completed,
         successful=successful,
-        uptime=round(successful / total * 100, 2) if total else None,
-        failure_percentage=round((total - successful) / total * 100, 2) if total else None,
-        average_latency_ms=round(float(average), 2) if average is not None else None,
-        min_latency_ms=minimum,
-        max_latency_ms=maximum,
+        uptime=round(successful / completed * 100, 2) if completed else None,
+        failure_percentage=round((completed - successful) / completed * 100, 2) if completed else None,
+        average_latency_ms=round(float(average_latency), 2) if average_latency is not None else None,
+        min_latency_ms=summary.min_latency_ms,
+        max_latency_ms=summary.max_latency_ms,
     )
 
 

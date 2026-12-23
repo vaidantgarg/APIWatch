@@ -18,6 +18,12 @@ I supplied the proposal, acceptance criteria, stack, and security constraints. C
 
 Show `/health` and Swagger, then use the controlled [demo guide](DEMO_GUIDE.md) to register, create a monitor, record the 200/500/500/200 sequence, display the recovered incident and alerts, and generate the simulated summary. Explain which checks used PostgreSQL and which external calls used test doubles.
 
+### Clean Code example from monitor metrics
+
+In [backend/analytics.py](../backend/analytics.py), each result from the metrics query has a name, including completed checks, successful checks, and average latency in milliseconds. The response reads these results by name so you can trace each dashboard metric back to its SQL calculation.
+
+The [integration test](../tests/test_mvp_api.py) uses five checks. Two succeed with latencies of 80 and 120 ms. Three fail with longer latencies. All five count toward uptime, producing 40%, and the two successful checks produce a 100 ms average. The test also checks that an empty window returns zero completed checks and null percentages and latency.
+
 ## Potential questions
 
 | Question | Answer |
