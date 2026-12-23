@@ -36,6 +36,8 @@ export interface Monitor extends MonitorInput {
   state: State
   nextCheckAt: string
   archivedAt: string | null
+  tlsExpiresAt: string | null
+  tlsCheckedAt: string | null
 }
 
 export interface Check {
@@ -51,11 +53,13 @@ export interface Incident {
   id: number
   monitorId: number
   monitorName: string
-  kind: 'DOWN' | 'DEGRADED'
+  kind: 'DOWN' | 'DEGRADED' | 'TLS_EXPIRY'
   openedAt: string
   closedAt: string | null
   resolution: string | null
   durationSeconds: number
+  tlsHostname: string | null
+  tlsExpiresAt: string | null
 }
 
 export interface Notification {
@@ -157,5 +161,8 @@ export function dateTime(value: string | null): string {
 }
 
 export function displayLabel(value: string): string {
+  if (value === 'TLS_EXPIRY') return 'TLS certificate'
+  if (value === 'tls_expired') return 'TLS certificate expired'
+  if (value === 'tls_invalid') return 'TLS certificate verification failed'
   return value.toLowerCase().replaceAll('_', ' ').replace(/^./, (letter) => letter.toUpperCase())
 }

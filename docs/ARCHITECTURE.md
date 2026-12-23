@@ -28,3 +28,7 @@ flowchart LR
 - SMTP delivery is at least once if a process dies after the provider accepts a message and before the database commits. Retries reuse the same Message-ID.
 - `GET /health` stays independent of the database. The regular runtime requires PostgreSQL. SQLite is used by the default test fixture only.
 - Migration `0002` adds a method and JSONB request configuration to monitors. Existing monitor rows default to GET with an empty request configuration. The API and worker apply the same method and credential policy, and only the worker contacts monitored endpoints.
+
+## TLS monitoring
+
+The worker reads the certificate from the pinned, verified HTTPS connection and evaluates warning thresholds while holding the monitor row lock. It reuses the existing incident and notification records.

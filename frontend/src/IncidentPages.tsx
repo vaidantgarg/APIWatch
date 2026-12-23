@@ -11,6 +11,11 @@ function duration(seconds: number) {
 }
 
 const PAGE_SIZE = 25
+const certificateEvents: Record<string, string> = {
+  TLS_30D: 'Expires within 30 days',
+  TLS_7D: 'Expires within 7 days',
+  TLS_1D: 'Expires within 1 day',
+}
 
 function Pager({ offset, more, change }: { offset: number; more: boolean; change: (offset: number) => void }) {
   return <div className="pagination">
@@ -72,18 +77,22 @@ export function IncidentDetailsPage() {
     <Link className="back-link" to="/incidents"><ArrowLeft size={16} /> Incidents</Link>
     <Feedback {...incident} retry={incident.reload} />
     {data && <>
-      <PageHeading title={`${data.monitorName} incident`}
+      <PageHeading title={`${data.monitorName} ${data.kind === 'TLS_EXPIRY' ? 'certificate warning' : 'incident'}`}
         subtitle={data.resolution ? displayLabel(data.resolution) : 'Open'}
         actions={<Status value={data.kind} />} />
       <section className="panel form-panel">
         <dl className="detail-grid">
+          {data.kind === 'TLS_EXPIRY' && <>
+            <div><dt>Hostname</dt><dd>{data.tlsHostname}</dd></div>
+            <div><dt>Certificate expiry</dt><dd>{dateTime(data.tlsExpiresAt)}</dd></div>
+          </>}
           <div><dt>Opened</dt><dd>{dateTime(data.openedAt)}</dd></div>
           <div><dt>Closed</dt><dd>{dateTime(data.closedAt)}</dd></div>
           <div><dt>Duration</dt><dd>{duration(data.durationSeconds)}</dd></div>
         </dl>
         <Link to={`/monitors/${data.monitorId}`}>View monitor history</Link>
       </section>
-      <section className="panel form-panel stack">
+      {data.kind !== 'TLS_EXPIRY' && <section className="panel form-panel stack">
         <h2><Sparkles size={19} /> AI incident summary</h2>
         <p>Generate a summary from recorded metrics. Treat investigation suggestions as hypotheses.</p>
         <div><button disabled={pending} className="button primary" onClick={generate}>
@@ -91,7 +100,7 @@ export function IncidentDetailsPage() {
         </button></div>
         <Feedback error={error} />
         {summary && <p className="summary" role="status">{summary}</p>}
-      </section>
+      </section>}
     </>}
   </>
 }
@@ -110,7 +119,7 @@ export function NotificationsPage() {
         <thead><tr><th>Monitor</th><th>Event</th><th>Channel</th><th>Delivery</th><th>Created</th></tr></thead>
         <tbody>{rows.map((notice) => <tr key={notice.id}>
           <td><Link className="row-link" to={`/incidents/${notice.incidentId}`}>{notice.monitorName}</Link></td>
-          <td>{displayLabel(notice.kind)} · {displayLabel(notice.eventType)}</td>
+          <td>{displayLabel(notice.kind)} · {certificateEvents[notice.eventType] ?? displayLabel(notice.eventType)}</td>
           <td>{displayLabel(notice.channel)}</td><td><Status value={notice.deliveryStatus} /></td>
           <td>{dateTime(notice.createdAt)}</td>
         </tr>)}</tbody></table></div> : <Empty title="No notifications yet">

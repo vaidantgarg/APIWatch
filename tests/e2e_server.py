@@ -62,7 +62,7 @@ def run_test_scenario(monitor_id: int, user: CurrentUser, db: Database) -> dict[
     for offset, code in enumerate((200, 500, 500, 200)):
         check_monitor(
             db, monitor.id, first + offset * interval, SCENARIO_OPTIONS,
-            lambda *args: Observation(code, 80 + offset * 40, None),
+            lambda *args: Observation(code, 80 + offset * 40, None, first + timedelta(days=20)),
         )
     db.commit()
     return {"status": "Controlled scenario completed"}

@@ -46,3 +46,7 @@ The original scope starts with GET monitoring. The enhancement adds HEAD, option
 - Bound the encoded query to 2 KiB, custom headers to 8 KiB, and JSON request body and comparison values to 16 KiB each. HEAD uses status checking. GET and HEAD have no request body.
 - Continue opening downtime after two consecutive unexpected-status or network failures. Unexpected 401/403, configuration errors, blocked targets, and assertion or response-limit failures are recorded as failed checks and break the incident streak. An existing incident recovers on a successful check.
 - Multi-step sequences, automatic token refresh, OAuth, arbitrary scripts, uploads, and advanced assertions remain future work.
+
+## TLS monitoring
+
+Show the last verified certificate expiry for approved HTTPS monitors. Send one in-app and email warning per observed certificate expiry and warning threshold. Upcoming expiry does not change HTTP uptime.

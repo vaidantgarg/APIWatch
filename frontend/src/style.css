@@ -71,7 +71,7 @@ td:not(:first-child) { white-space: nowrap; }
 .badge i { height: 6px; width: 6px; border-radius: 50%; background: currentColor; }
 .badge-up, .badge-delivered { color: #155b40; background: #dff3e7; }
 .badge-down, .badge-failed { color: #912d29; background: #f9e7e4; }
-.badge-degraded, .badge-pending { color: #775119; background: #fff1d4; }
+.badge-degraded, .badge-pending, .badge-tls_expiry { color: #775119; background: #fff1d4; }
 .minor { color: var(--secondary); font-size: .84rem; }
 .empty { display: grid; justify-items: center; gap: 8px; padding: 50px 20px; text-align: center; color: var(--brand); }
 .empty h3 { color: var(--ink); }

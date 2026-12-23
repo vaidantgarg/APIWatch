@@ -61,6 +61,8 @@ class IncidentView(ApiModel):
     closed_at: datetime | None
     resolution: str | None
     duration_seconds: int
+    tls_hostname: str | None
+    tls_expires_at: datetime | None
 
 
 class AlertView(ApiModel):
@@ -140,6 +142,8 @@ def incident_view(incident: Incident, monitor_name: str) -> IncidentView:
         kind=incident.kind, opened_at=opened_at, closed_at=closed_at,
         resolution=incident.resolution,
         duration_seconds=int(((closed_at or utc_now()) - opened_at).total_seconds()),
+        tls_hostname=incident.tls_hostname,
+        tls_expires_at=as_utc(incident.tls_expires_at) if incident.tls_expires_at else None,
     )
 
 

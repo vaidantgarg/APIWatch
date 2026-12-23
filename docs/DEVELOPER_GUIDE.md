@@ -48,3 +48,7 @@ One user owns many monitors. Each monitor owns many checks, missed slot groups, 
 - For frontend debugging, use the browser Network panel to inspect requests, HTTP errors, and the rendering path. Use a test account and keep copied logs free of bearer tokens.
 
 The password hasher, SMTP sender, observer, and AI provider are concrete integrations. The worker accepts an observer callable and the mail worker an email sender so tests can provide controlled results. The incident rule entry point owns state transitions while data and HTTP wiring remain separate. These boundaries apply single responsibility and dependency inversion where they simplify verification.
+
+## TLS monitoring
+
+See the [TLS monitor walkthrough](TLS_MONITORING.md) for setup, worker flow, notification behavior, and connection limitations.

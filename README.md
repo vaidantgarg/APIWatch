@@ -92,3 +92,7 @@ $env:PLAYWRIGHT_CHANNEL = 'msedge'
 ```
 
 [Project requirements](docs/PROJECT_REQUIREMENTS.md) · [Architecture](docs/ARCHITECTURE.md) · [Developer guide](docs/DEVELOPER_GUIDE.md) · [Demo guide](docs/DEMO_GUIDE.md) · [Progress](docs/PROGRESS.md)
+
+## TLS monitoring
+
+Run the worker with an approved HTTPS monitor to see its certificate expiry and receive 30-, 7-, and 1-day warnings. See [TLS certificate monitoring](docs/TLS_MONITORING.md).

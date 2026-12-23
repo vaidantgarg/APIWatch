@@ -1,7 +1,9 @@
 import asyncio
 import socket
+import ssl
 from concurrent.futures import ThreadPoolExecutor, TimeoutError as FutureTimeout
 from dataclasses import dataclass
+from datetime import UTC, datetime
 from ipaddress import IPv4Address, IPv6Address, IPv6Network, ip_address
 from threading import BoundedSemaphore
 from time import monotonic
@@ -22,6 +24,7 @@ from backend.request_config import (
 DNS_WORKERS = 4
 NAT64_WELL_KNOWN_PREFIX = IPv6Network("64:ff9b::/96")
 TRANSLATION_NETWORKS = (NAT64_WELL_KNOWN_PREFIX, IPv6Network("64:ff9b:1::/48"))
+OPENSSL_CERT_HAS_EXPIRED = 10
 resolver_pool = ThreadPoolExecutor(max_workers=DNS_WORKERS, thread_name_prefix="apiwatch-dns")
 resolver_slots = BoundedSemaphore(DNS_WORKERS)
 
@@ -111,6 +114,26 @@ class Observation:
     status_code: int | None
     latency_ms: int
     error_type: str | None
+    tls_expires_at: datetime | None = None
+
+
+def certificate_expiry(response: httpx.Response) -> datetime | None:
+    stream = response.extensions.get("network_stream")
+    tls = stream.get_extra_info("ssl_object") if stream is not None else None
+    certificate = tls.getpeercert() if tls is not None else None
+    expires_at = certificate.get("notAfter") if certificate else None
+    if expires_at:
+        return datetime.fromtimestamp(ssl.cert_time_to_seconds(expires_at), UTC)
+    return None
+
+
+def connection_error_type(error: BaseException) -> str:
+    cause: BaseException | None = error
+    while cause is not None:
+        if isinstance(cause, ssl.SSLCertVerificationError):
+            return "tls_expired" if cause.verify_code == OPENSSL_CERT_HAS_EXPIRED else "tls_invalid"
+        cause = cause.__cause__ or cause.__context__
+    return "connection"
 
 
 async def read_response(
@@ -123,7 +146,7 @@ async def read_response(
     auth_headers: dict[str, str],
     auth: httpx.Auth | None,
     expected_status: int,
-) -> tuple[int | None, str | None]:
+) -> tuple[int | None, str | None, datetime | None]:
     authority = url.netloc.decode("ascii")
     pinned_host = f"[{address}]" if ":" in address else address
     pinned_url = url.copy_with(host=pinned_host)
@@ -135,6 +158,7 @@ async def read_response(
         body = encode_json(config.json_body)
         headers["Content-Type"] = "application/json"
     status = None
+    expires_at = None
     try:
         async with asyncio.timeout(timeout):
             async with httpx.AsyncClient(follow_redirects=False, trust_env=False) as client:
@@ -150,17 +174,19 @@ async def read_response(
                 response = await client.send(request, stream=True, auth=auth)
                 try:
                     status = response.status_code
+                    if url.scheme == "https":
+                        expires_at = certificate_expiry(response)
                     if status != expected_status or not config.assertions:
-                        return status, None
-                    return status, await check_response_body(response, config)
+                        return status, None, expires_at
+                    return status, await check_response_body(response, config), expires_at
                 finally:
                     await response.aclose()
     except (TimeoutError, httpx.TimeoutException):
-        return status, "timeout"
+        return status, "timeout", expires_at
     except httpx.LocalProtocolError:
-        return status, "request_configuration"
-    except httpx.HTTPError:
-        return status, "connection"
+        return status, "request_configuration", expires_at
+    except httpx.HTTPError as error:
+        return status, connection_error_type(error), expires_at
 
 
 async def check_response_body(response: httpx.Response, config: RequestConfig) -> str | None:
@@ -187,6 +213,7 @@ def observe(
     deadline = start + timeout_ms / 1000
     status = None
     error_type = None
+    expires_at = None
     try:
         url = approved_url(raw_url, allowlist)
         config = request_config or RequestConfig()
@@ -202,7 +229,7 @@ def observe(
         remaining = deadline - monotonic()
         if remaining <= 0:
             raise TimeoutError
-        status, error_type = asyncio.run(read_response(
+        status, error_type, expires_at = asyncio.run(read_response(
             url, address, remaining, method=method, config=config,
             auth_headers=auth_headers, auth=auth, expected_status=expected_status,
         ))
@@ -216,4 +243,4 @@ def observe(
         error_type = "timeout"
     except httpx.HTTPError:
         error_type = "connection"
-    return Observation(status, round((monotonic() - start) * 1000), error_type)
+    return Observation(status, round((monotonic() - start) * 1000), error_type, expires_at)

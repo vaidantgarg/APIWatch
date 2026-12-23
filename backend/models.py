@@ -51,6 +51,8 @@ class Monitor(Base):
     archived_at: Mapped[datetime | None]
     failure_streak: Mapped[int] = mapped_column(default=0)
     slow_streak: Mapped[int] = mapped_column(default=0)
+    tls_expires_at: Mapped[datetime | None]
+    tls_checked_at: Mapped[datetime | None]
 
 
 class CheckResult(Base):
@@ -83,6 +85,7 @@ class MissedChecks(Base):
 class Incident(Base):
     __tablename__ = "incidents"
     __table_args__ = (
+        Index("uq_incidents_tls_certificate", "monitor_id", "tls_hostname", "tls_expires_at", unique=True),
         Index(
             "uq_incidents_open",
             "monitor_id",
@@ -99,6 +102,8 @@ class Incident(Base):
     opened_at: Mapped[datetime]
     closed_at: Mapped[datetime | None]
     resolution: Mapped[str | None] = mapped_column(String(16))
+    tls_hostname: Mapped[str | None] = mapped_column(String(253))
+    tls_expires_at: Mapped[datetime | None]
 
 
 class Notification(Base):

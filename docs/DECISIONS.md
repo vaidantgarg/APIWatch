@@ -13,3 +13,7 @@
 | Keep thresholds and history predictable | Store streak counters on monitors. Pausing skips scheduling. Resume or substantive config edits reset streaks and schedule a fresh sample. Default check retention is 90 days. |
 | Prefer explicit providers | SMTP uses STARTTLS and up to three retries after the first attempt. Gemini chooses vetted actions and emphasis from aggregate-only data. The app renders recorded facts from its database. |
 | Keep a same-origin development UI | Vite proxies API requests. The app stores its short-lived access token in session storage. Hosted deployment still needs HTTPS, a trusted reverse proxy, and an assessment of session and rate-limit requirements. |
+
+## TLS monitoring
+
+Use the existing verified HTTP connection for certificate observations and reuse the incident notification queue. Track the observed hostname and expiry rather than adding a second network probe.

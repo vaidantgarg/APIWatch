@@ -7,7 +7,7 @@ from backend.models import CheckResult, Incident, Monitor, Notification
 
 FAILURES_TO_OPEN = 2
 SLOW_CHECKS_TO_OPEN = 3
-DOWNTIME_FAILURES = {"unexpected_status", "dns", "connection", "timeout"}
+DOWNTIME_FAILURES = {"unexpected_status", "dns", "connection", "timeout", "tls_expired", "tls_invalid"}
 
 
 def enqueue_alert(db: Session, monitor: Monitor, incident: Incident, event_type: str, now: datetime) -> None:
@@ -48,7 +48,7 @@ def apply_incident_rules(db: Session, monitor: Monitor, result: CheckResult) -> 
     current = {
         incident.kind: incident
         for incident in db.scalars(select(Incident).where(
-            Incident.monitor_id == monitor.id, Incident.closed_at.is_(None),
+            Incident.monitor_id == monitor.id, Incident.closed_at.is_(None), Incident.kind.in_(("DOWN", "DEGRADED")),
         ))
     }
     downtime, latency = current.get("DOWN"), current.get("DEGRADED")

@@ -8,7 +8,7 @@ from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from backend.config import Settings
-from backend.models import Incident, Monitor, Notification, User, utc_now
+from backend.models import Incident, Monitor, Notification, User, as_utc, utc_now
 
 MAX_EMAIL_RETRIES = 3
 RETRY_DELAY_MINUTES = 2
@@ -37,14 +37,20 @@ def build_incident_email(
     recipient_address: str,
     monitor_name: str,
     incident_kind: str,
+    tls_expires_at: datetime | None = None,
 ) -> EmailMessage:
     event = notification.event_type.lower()
     message = EmailMessage()
     message["From"] = sender_address
     message["To"] = recipient_address
-    message["Subject"] = f"APIWatch {incident_kind.lower()} incident {event}"
     message["Message-ID"] = f"<apiwatch-notification-{notification.id}@apiwatch.local>"
-    message.set_content(f"An incident for {monitor_name} was {event}.")
+    if tls_expires_at is not None:
+        expiration = as_utc(tls_expires_at).strftime("%Y-%m-%d %H:%M UTC")
+        message["Subject"] = "APIWatch TLS certificate expiry warning"
+        message.set_content(f"APIWatch observed a certificate for {monitor_name} expiring on {expiration}.")
+    else:
+        message["Subject"] = f"APIWatch {incident_kind.lower()} incident {event}"
+        message.set_content(f"An incident for {monitor_name} was {event}.")
     return message
 
 
@@ -56,7 +62,7 @@ def deliver_next(
 ) -> bool:
     now = now or utc_now()
     query = (
-        select(Notification, User.email, Monitor.name, Incident.kind)
+        select(Notification, User.email, Monitor.name, Incident.kind, Incident.tls_expires_at)
         .join(User, Notification.user_id == User.id)
         .join(Incident, Notification.incident_id == Incident.id)
         .join(Monitor, Incident.monitor_id == Monitor.id)
@@ -72,7 +78,7 @@ def deliver_next(
     pending_delivery = db.execute(query).first()
     if pending_delivery is None:
         return False
-    notification, recipient_address, monitor_name, incident_kind = pending_delivery
+    notification, recipient_address, monitor_name, incident_kind, tls_expires_at = pending_delivery
     notification.attempts += 1
     try:
         message = build_incident_email(
@@ -81,6 +87,7 @@ def deliver_next(
             recipient_address=recipient_address,
             monitor_name=monitor_name,
             incident_kind=incident_kind,
+            tls_expires_at=tls_expires_at,
         )
         sender(message)
     except (OSError, ValueError):

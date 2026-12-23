@@ -119,7 +119,7 @@ def incident_insights(
     monitor_id: int, data: InsightInput, user: CurrentUser, db: Database, provider: Provider,
 ) -> Insight:
     monitor = owned_monitor(db, user.id, monitor_id, include_archived=True)
-    query = select(Incident).where(Incident.monitor_id == monitor_id)
+    query = select(Incident).where(Incident.monitor_id == monitor_id, Incident.kind.in_(("DOWN", "DEGRADED")))
     if data.incident_id is not None:
         query = query.where(Incident.id == data.incident_id)
     incident = db.scalar(query.order_by(Incident.opened_at.desc(), Incident.id.desc()).limit(1))

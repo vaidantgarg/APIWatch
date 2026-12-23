@@ -17,3 +17,7 @@ The approved proposal remains the business baseline. Phase 0 supplied a running 
 | 8. Frontend | Account, dashboard, monitors, incident, and alert workflows call the API | Verified with Playwright using a controlled scenario |
 | 9. AI | Aggregate-only input, grounded summaries, and provider failure isolation | Verified with a mock Gemini response. Live Gemini pending. |
 | 10. Final verification | Regression, browser, build, startup, and diff review | See [progress](PROGRESS.md) for actual results and limits. |
+
+## TLS monitoring
+
+The TLS milestone covers verified expiry observations, 30-, 7-, and 1-day warnings, certificate changes, and browser visibility. See [TLS certificate monitoring](TLS_MONITORING.md).

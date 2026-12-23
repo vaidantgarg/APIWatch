@@ -8,6 +8,7 @@ from pydantic import ValidationError
 from sqlalchemy import delete, select, text
 from sqlalchemy.orm import Session, sessionmaker
 
+from backend.certificates import record_certificate
 from backend.config import Settings, get_settings
 from backend.db import session_factory
 from backend.incidents import apply_incident_rules
@@ -81,6 +82,8 @@ def check_monitor(
     )
     db.add(result)
     apply_incident_rules(db, monitor, result)
+    if observation.tls_expires_at is not None:
+        record_certificate(db, monitor, observation.tls_expires_at, result.checked_at)
     return True
 
 

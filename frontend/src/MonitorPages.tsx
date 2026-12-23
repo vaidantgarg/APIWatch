@@ -153,6 +153,21 @@ export function EditMonitorPage() {
 
 const PAGE_SIZE = 25
 
+function CertificateDetails({ monitor }: { monitor: Monitor }) {
+  const expiresAt = monitor.tlsExpiresAt
+  const remainingMs = expiresAt ? Date.parse(expiresAt) - Date.now() : 0
+  const days = Math.ceil(remainingMs / 86_400_000)
+  const timeRemaining = days <= 0 ? 'Expiry reached' : days === 1 ? 'Less than a day' : `${days} days`
+  return <section className="panel form-panel">
+    <h2>TLS certificate</h2>
+    {expiresAt ? <dl className="detail-grid">
+      <div><dt>Observed expiry</dt><dd>{dateTime(expiresAt)}</dd></div>
+      <div><dt>Time remaining</dt><dd>{timeRemaining}</dd></div>
+      <div><dt>Last verified</dt><dd>{dateTime(monitor.tlsCheckedAt)}</dd></div>
+    </dl> : <p>No verified certificate has been recorded yet.</p>}
+  </section>
+}
+
 export function MonitorDetails({ message }: { message?: string }) {
   const { id } = useParams()
   const navigate = useNavigate()
@@ -251,6 +266,7 @@ export function MonitorDetails({ message }: { message?: string }) {
       <label>To (UTC)<input type="date" value={dates.end} onChange={(event) => setDates({ ...dates, end: event.target.value })} /></label>
       <button className="button secondary"><RefreshCw size={16} /> Apply / refresh</button>
     </form>
+    {data.url.startsWith('https://') && <CertificateDetails monitor={data} />}
     <Feedback {...metrics} retry={metrics.reload} />
     {stats && <>
       <div className="stat-grid">{metricCards.map(([label, value]) => <div className="stat-card" key={label}><p>{label}</p><strong>{value}</strong></div>)}</div>

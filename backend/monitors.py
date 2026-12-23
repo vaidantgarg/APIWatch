@@ -1,16 +1,18 @@
 from datetime import datetime
 from typing import Annotated, Literal
+from urllib.parse import urlsplit
 
 from fastapi import APIRouter, HTTPException
-from pydantic import BaseModel, ConfigDict, Field, StringConstraints, ValidationError, model_validator
+from pydantic import BaseModel, ConfigDict, Field, StringConstraints, ValidationError, field_serializer, model_validator
 from pydantic.alias_generators import to_camel
 from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
 from backend.auth import CurrentUser
+from backend.certificates import close_certificate_warnings
 from backend.db import AppSettings, Database
 from backend.incidents import close_incident
-from backend.models import Incident, Monitor, User, utc_now
+from backend.models import Incident, Monitor, User, as_utc, utc_now
 from backend.request_config import Method, RequestConfig, RequestPolicyError, authorize_request
 from backend.targets import TargetRejected, approved_url
 
@@ -67,6 +69,12 @@ class MonitorView(MonitorInput):
     paused: bool
     next_check_at: datetime
     archived_at: datetime | None
+    tls_expires_at: datetime | None
+    tls_checked_at: datetime | None
+
+    @field_serializer("tls_expires_at", "tls_checked_at")
+    def tls_timestamp(self, value: datetime | None) -> datetime | None:
+        return as_utc(value) if value else None
 
 
 def owned_monitor(
@@ -138,6 +146,10 @@ def update_monitor(
     if {"url", "method", "request_config"}.intersection(settings_changes):
         merged.url = validate_monitor_request(merged, settings, user)
     merged_values = merged.model_dump(mode="json")
+    old_target, new_target = urlsplit(monitor.url), urlsplit(merged.url)
+    if (old_target.scheme, old_target.hostname) != (new_target.scheme, new_target.hostname):
+        monitor.tls_expires_at = monitor.tls_checked_at = None
+        close_certificate_warnings(db, monitor, "TARGET_CHANGED", utc_now())
     reset_streaks = any(previous[key] != merged_values[key] for key in settings_changes if key != "name")
     paused = changes.get("paused", monitor.paused)
     if reset_streaks or (monitor.paused and not paused):

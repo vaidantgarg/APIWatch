@@ -41,3 +41,8 @@ Monitors support creation, edits, pause and resume, archive, read-only archived 
 - The frontend type check required the Vite client declarations for CSS imports. The chart loads in a separate bundle to keep the dashboard's entry chunk smaller.
 - A browser test could match the outgoing notification rows while navigation was in progress. It now waits for the destination heading and scopes the link to the specific monitor route.
 - If Git reports dubious ownership in an interactive Windows terminal, use `git -c "safe.directory=C:/L&C APIWatch" status --short --branch`. Global Git settings were left intact.
+
+## TLS monitoring
+
+- HTTPS monitors now show the last verified certificate expiry. The worker queues 30-, 7-, and 1-day warnings through the existing in-app and email channels.
+- The TLS migration reached Alembic head `0003_tls` on isolated PostgreSQL with no schema drift, and all 57 backend tests passed. The frontend build and all three Playwright workflows in the local working tree passed. Certificate and email behavior used controlled fixtures.
