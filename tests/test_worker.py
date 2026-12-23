@@ -90,4 +90,10 @@ def test_email_queue_retry_limit_and_delivery(sessions):
         notices = db.scalars(select(Notification).where(Notification.channel == "EMAIL").order_by(Notification.id)).all()
         assert [(notice.delivery_status, notice.attempts) for notice in notices] == [("DELIVERED", 1), ("FAILED", 4)]
     assert len(sent) == 5
+    assert sent[0]["From"] == "alerts@example.com"
+    assert sent[0]["To"] == "owner@example.com"
+    assert sent[0]["Subject"] == "APIWatch down incident opened"
+    assert "was opened." in sent[0].get_content()
+    assert sent[0]["Message-ID"] != sent[1]["Message-ID"]
+    assert all(message["Subject"] == "APIWatch down incident recovered" for message in sent[1:])
     assert len({message["Message-ID"] for message in sent[1:]}) == 1

@@ -30,6 +30,24 @@ def smtp_sender(settings: Settings) -> Callable[[EmailMessage], None]:
     return send
 
 
+def build_incident_email(
+    notification: Notification,
+    *,
+    sender_address: str,
+    recipient_address: str,
+    monitor_name: str,
+    incident_kind: str,
+) -> EmailMessage:
+    event = notification.event_type.lower()
+    message = EmailMessage()
+    message["From"] = sender_address
+    message["To"] = recipient_address
+    message["Subject"] = f"APIWatch {incident_kind.lower()} incident {event}"
+    message["Message-ID"] = f"<apiwatch-notification-{notification.id}@apiwatch.local>"
+    message.set_content(f"An incident for {monitor_name} was {event}.")
+    return message
+
+
 def deliver_next(
     db: Session,
     sender: Callable[[EmailMessage], None],
@@ -51,24 +69,25 @@ def deliver_next(
         .limit(1)
         .with_for_update(of=Notification, skip_locked=True)
     )
-    row = db.execute(query).first()
-    if row is None:
+    pending_delivery = db.execute(query).first()
+    if pending_delivery is None:
         return False
-    notice, email, monitor_name, kind = row
-    notice.attempts += 1
+    notification, recipient_address, monitor_name, incident_kind = pending_delivery
+    notification.attempts += 1
     try:
-        message = EmailMessage()
-        message["From"] = address
-        message["To"] = email
-        message["Subject"] = f"APIWatch {kind.lower()} incident {notice.event_type.lower()}"
-        message["Message-ID"] = f"<apiwatch-notification-{notice.id}@apiwatch.local>"
-        message.set_content(f"An incident for {monitor_name} was {notice.event_type.lower()}.")
+        message = build_incident_email(
+            notification,
+            sender_address=address,
+            recipient_address=recipient_address,
+            monitor_name=monitor_name,
+            incident_kind=incident_kind,
+        )
         sender(message)
     except (OSError, ValueError):
-        if notice.attempts > MAX_EMAIL_RETRIES:
-            notice.delivery_status = "FAILED"
+        if notification.attempts > MAX_EMAIL_RETRIES:
+            notification.delivery_status = "FAILED"
         else:
-            notice.next_attempt_at = now + timedelta(minutes=RETRY_DELAY_MINUTES)
+            notification.next_attempt_at = now + timedelta(minutes=RETRY_DELAY_MINUTES)
     else:
-        notice.delivery_status = "DELIVERED"
+        notification.delivery_status = "DELIVERED"
     return True

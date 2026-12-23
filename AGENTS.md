@@ -10,6 +10,7 @@
 ## Code, tests, and security
 
 - Use descriptive names, focused functions, explicit dependencies where they simplify testing, and clear error handling. Introduce abstractions to solve concrete problems.
+- Use the [Clean Code guide](docs/CLEAN_CODE.md) to review one module at a time and explain how the changes preserve behavior.
 - Add relevant unit and integration tests with each feature. Cover success, negative, boundary, and failure cases as applicable. Use controlled data and test doubles for external services. Use Playwright for key browser workflows once a UI exists.
 - Keep secrets in environment variables and provide safe examples when configuration is introduced. Ignore local secrets and virtual environments. Validate input, enforce resource ownership, and address SSRF before enabling outbound monitoring. Use approved public targets and keep confidential data out of AI requests and logs.
 
