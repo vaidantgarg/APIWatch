@@ -52,6 +52,8 @@ Create an application role and an application-owned database. Copy `.env.example
 
 - Set `APIWATCH_APPROVED_URLS` to a JSON array of exact, authorized public HTTP(S) URLs in `.env`. An empty list disables outbound monitoring. Restart the backend and worker after changing it.
 - Set `APIWATCH_SMTP_HOST`, `APIWATCH_SMTP_PORT`, and `APIWATCH_SMTP_FROM` for STARTTLS email. Add SMTP username and password if required. In-app alerts are available independently. Pending email stays queued when SMTP is unconfigured.
+- For password recovery, configure SMTP and set `APIWATCH_PUBLIC_APP_ORIGIN` to the browser-facing HTTPS origin, such as `https://watch.example.com`. For local testing, use the frontend origin `http://127.0.0.1:5173`. Serve the React entry point for direct visits to `/reset-password`.
+- Use **Forgot password?** on the sign-in page, or **Profile** in the dashboard to update your name or change a known password. Email is read-only. Reset links expire after 30 minutes and work once. Changing or resetting a password signs out existing sessions.
 - Set `APIWATCH_GEMINI_API_KEY` and `APIWATCH_GEMINI_MODEL` for an approved Gemini model and key. Gemini selects summary emphasis and investigation steps from a bounded schema. APIWatch inserts actual recorded statistics.
 
 ### Configure a synthetic request
@@ -65,15 +67,8 @@ APIWATCH_APPROVED_URLS=["https://qa.example.com/probe"]
 APIWATCH_APPROVED_WRITE_METHODS={"https://qa.example.com/probe":["POST"]}
 ```
 
-For an authenticated HTTPS endpoint, add a server-side credential reference to the same ignored `.env`. In this example, the monitor owner must sign in with `tester@example.com`. The form uses the reference name `qa-probe`. The secret value stays on the server.
-
-```dotenv
-APIWATCH_MONITOR_CREDENTIALS={"qa-probe":{"owner_email":"tester@example.com","url":"https://qa.example.com/probe","kind":"bearer","secret":"replace-locally"}}
-```
-
-For **API key** authentication, set `kind` to `api_key` and optionally add `header_name` (default `X-API-Key`). For **Basic** authentication, set `kind` to `basic`, add `username`, and put the password in `secret`. Each reference is scoped to one account and one exact HTTPS URL. Use dummy credentials and sample payloads with public mock services.
-
-A POST body such as `{"sample":true}` sends JSON. JSON assertions use dotted paths such as `result.items.0.ok`. Use the JSON literal `true` for an equality check or plain text for **Response contains text**. With no assertions the worker reads response headers only. It reads at most 64 KiB for assertions and retains only the status, latency, and result code. See the [requirements](docs/PROJECT_REQUIREMENTS.md) for outcome rules and limits.
+For a protected endpoint, follow the [authentication setup and migration guide](docs/AUTHENTICATION.md).
+Operators approve destinations and supply one encryption key for the deployment. Clients verify their inbox, create a write-only profile in **Authentication Profiles** and select it under **Authorization**. Legacy email-based references require operator approval before use.
 
 ## Test
 
@@ -96,3 +91,12 @@ $env:PLAYWRIGHT_CHANNEL = 'msedge'
 ## TLS monitoring
 
 Run the worker with an approved HTTPS monitor to see its certificate expiry and receive 30-, 7-, and 1-day warnings. See [TLS certificate monitoring](docs/TLS_MONITORING.md).
+
+## API document import
+
+Open **Monitors ? Import API spec** and select an OpenAPI 3 or Swagger 2.0 JSON export. Preview the operations, configure a supported endpoint, and review the settings before saving. The file stays in your browser. Use a bundled JSON export if the document refers to other files.
+
+Contributors should use the [chapter 1?10 review checklist](docs/CLEAN_CODE.md) and record findings and verification in their pull request.
+
+
+At API startup, a password recovery warning lists missing configuration names. Check the API terminal if recovery is unavailable. The generic acknowledgement keeps account existence private. See the [review ledger](docs/CODE_REVIEW.md) for credential ownership limits before enabling authenticated checks with open registration.

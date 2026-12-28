@@ -1,5 +1,11 @@
 # APIWatch developer guide
 
+## Account self-service
+
+Upgrade to Alembic revision `0003` before starting the updated API. The migration adds the session version and recovery state while preserving registered users and their password hashes. Existing access tokens without a version claim continue working until their original expiry or the next password update.
+
+Start in `backend/auth.py` to follow the HTTP routes. The recovery request issues a link using `backend/account_security.py`, then sends the email after responding. Reset and authenticated password changes use the same conditional database update to replace the hash and revoke tokens. For the browser, see `frontend/src/AccountPages.tsx` and its routes in `frontend/src/App.tsx`.
+
 ## Project layout
 
 | Path | Responsibility |
@@ -52,3 +58,11 @@ The password hasher, SMTP sender, observer, and AI provider are concrete integra
 ## TLS monitoring
 
 See the [TLS monitor walkthrough](TLS_MONITORING.md) for setup, worker flow, notification behavior, and connection limitations.
+
+## API document import
+
+Start in `frontend/src/openApiImport.ts` for document parsing, server selection, and safe URL composition. `OpenApiImportPage.tsx` presents the operations and hands a draft to the shared monitor form. A base URL override replaces the entire documented base, including any base path. The browser test covers malformed files, both specification versions, and ordinary monitor approval.
+
+## Authentication walkthrough
+
+Use [Authentication Profiles](AUTHENTICATION.md) for the server setup, example fields, import command and manual test steps. In VS Code, follow backend/auth.py into account_security.py, then profiles.py into profile_service.py and vault.py. Follow one protected monitor from monitors.py to worker.py, token_provider.py, token_endpoint.py and targets.py. Inspect a fake provider with tests/test_tokens.py. Leave real profile contents out of debugger watches and recordings.

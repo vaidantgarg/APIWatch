@@ -20,3 +20,7 @@
 - Keep the README, requirements, plan, architecture, decisions, progress, and learning log synchronized with the work. Record actual results and wait for the learner's confirmation before marking personal understanding.
 - Review Git status, changes, test results, and secret exposure before suggesting a focused commit message.
 - Get explicit approval before system software installation, administrator privileges, major stack changes, paid services, destructive database or Git operations, deleting user files, exposing secrets, or pushing. Continue independent work if an external dependency is unavailable.
+
+## Code review
+
+Use the repository's guided-development skill for every code change and review. Apply the chapter 1?10 checklist in [Clean Code](docs/CLEAN_CODE.md) to each changed module and its tests. Record the scope, findings, preserved behavior and verification in the PR. For repository-wide reviews track pending files explicitly.

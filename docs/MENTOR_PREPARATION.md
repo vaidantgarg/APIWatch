@@ -63,3 +63,7 @@ The [integration test](../tests/test_mvp_api.py) uses five checks. Two succeed w
 | 33. How did AI assist development? | Codex implemented and tested the scoped requirements. I can independently inspect the code, rerun verification, and explain decisions in my own words. |
 | 34. What limitation does sampling impose? | Brief outages can occur between scheduled checks. The percentage describes observations in the selected window. |
 | 35. What remains for a real integrations demo? | Provide an authorized public target and optional approved SMTP and Gemini credentials, then confirm the real network, email, and AI paths. |
+
+## Authentication demonstration
+
+Use the [controlled walkthrough](AUTHENTICATION.md). Show the account claim, a write-only profile, its opaque monitor binding, the one-renewal PostgreSQL test and a provider failure that lowers sampled uptime without opening a false downtime incident. Ask the learner to explain why the client login token and an APIWatch session token serve different recipients. Understanding awaits demonstration.

@@ -1,5 +1,11 @@
 # APIWatch decisions
 
+## Account email and recovery
+
+The email address remains read-only. Verified users own authentication profiles by immutable ID. Email matching is limited to the explicitly approved offline importer.
+
+Account recovery uses a random token with a stored digest and a 30-minute expiry. SMTP runs after the recovery response and is separate from incident email retries. A failed delivery leaves the account usable and a new link can be requested after the one-minute cooldown. Reuse of an issued link is prevented by clearing the digest during the password update.
+
 | Decision | Reason and trade-off |
 | --- | --- |
 | Keep the Phase 0 health route independent | The app can demonstrate API liveness even during persistence configuration or an outage. Database-dependent operations return a separate error. |
@@ -17,3 +23,14 @@
 ## TLS monitoring
 
 Use the existing verified HTTP connection for certificate observations and reuse the incident notification queue. Track the observed hostname and expiry rather than adding a second network probe.
+
+## API document import
+
+Start with OpenAPI and Swagger JSON because their structured operations can be read without uploading client documents or loading remote references. Review parameters, authentication, and request data in the monitor editor before saving.
+
+## Protected API monitoring decisions
+
+- Adopted the approved exception to environment-only client secrets. Keep an independent 32-byte AES-GCM key outside PostgreSQL. Monitor rows contain references. Bind each encrypted value to its purpose, owner, profile ID, kind, destination, method set and version. Use cryptography for authenticated encryption.
+- Keep anonymous monitoring available, require a fresh inbox claim before protected workflows and give legacy monitors no automatic access. Old sessions cannot inherit verified permissions.
+- Keep the modular monolith. Coordinate renewals with short PostgreSQL transactions and a recoverable lease. Reacquire grants instead of storing long-lived provider refresh tokens. Never retry a monitored write. No Redis or additional service is needed.
+- Maintain the completed-check uptime denominator. Display identity failures independently. Operator endpoint approval and method policy apply before any outbound exchange. DNS proof remains deferred.

@@ -29,3 +29,20 @@ In [tests/test_worker.py](../tests/test_worker.py), follow the opening alert thr
 - Use domain terms that a teammate can follow from the caller.
 - Separate responsibilities when that makes the execution flow easier to explain.
 - Run the same behavioral checks before and after, then describe the result in the module's PR.
+
+## Review questions for contributors
+
+| First edition chapter | Question to answer in review |
+| --- | --- |
+| 1. Clean Code | What observable behavior should survive the edit? Which local change makes that behavior easier to maintain? |
+| 2. Meaningful Names | Can the caller distinguish a token from a digest, an expiry from a duration, and a URL from a path? |
+| 3. Functions | Does each function coordinate one workflow or perform one step at a consistent level of detail? |
+| 4. Comments | Does the comment explain a constraint that names and types cannot convey? Remove obsolete explanations. |
+| 5. Formatting | Can a reader follow related definitions in execution order using the surrounding file's conventions? |
+| 6. Objects and Data Structures | Which object owns each invariant? Check which fields can cross the API boundary. |
+| 7. Error Handling | Trace rejection, rollback, retry and user feedback. Keep sensitive values out of diagnostics. |
+| 8. Boundaries | Where does untrusted JSON, SQL, SMTP or HTTP become application data? Exercise the boundary with controlled inputs. |
+| 9. Unit Tests | Would a regression fail a repeatable test? Include a failure and the relevant boundary condition. |
+| 10. Classes | What changes force this class or component to change? Split responsibilities that evolve independently. |
+
+Record evidence for applicable questions and explain exceptions. See [review notes](CODE_REVIEW.md) for examples.

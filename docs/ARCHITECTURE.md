@@ -1,5 +1,11 @@
 # APIWatch architecture
 
+## Account self-service
+
+`backend/auth.py` handles profile and password routes. `backend/account_security.py` stores a reset-token digest and expiry on the user record and sends account mail through the existing SMTP transport. A conditional database update replaces the password, consumes the reset link, and increments the session version in one transaction. Authentication checks that version on every protected request.
+
+The React profile page calls the authenticated account routes. Recovery emails use the configured frontend origin. The reset page reads the token from the URL fragment, removes the fragment, and submits the token in the request body.
+
 APIWatch is a modular monolith with two Python processes and a React client. The FastAPI process serves requests. A separate APScheduler process runs checks and email delivery. Both use one PostgreSQL schema under Alembic.
 
 ```mermaid
@@ -32,3 +38,36 @@ flowchart LR
 ## TLS monitoring
 
 The worker reads the certificate from the pinned, verified HTTPS connection and evaluates warning thresholds while holding the monitor row lock. It reuses the existing incident and notification records.
+
+## API document import
+
+The React importer reads local files and passes only the chosen monitor fields into the existing form. The authenticated create endpoint remains responsible for checking endpoint and write-method approval, applying quota, and saving the monitor.
+
+
+## Target changes
+
+Changing a monitor URL closes open availability and latency incidents with TARGET_CHANGED in the same transaction. A change of scheme or hostname also clears certificate observations and closes certificate warnings. A path-only edit keeps the certificate context. Historical checks stay grouped by monitor ID.
+
+## Verified authentication profiles
+
+The existing FastAPI process authenticates an APIWatch user and passes its database identity to the profile service. The worker has no browser token. It loads the saved monitor's user ID and checks the binding again. Static credentials and token-provider inputs pass through the same owner and destination policy. DNS ownership checks remain deferred.
+
+~~~mermaid
+flowchart LR
+  Client[React profile form] --> API[FastAPI]
+  API --> Policy[Account and destination policy]
+  Policy --> Vault[Authenticated encryption]
+  Vault --> DB[(PostgreSQL)]
+  Worker[Scheduled worker] --> Policy
+  API --> Probe[Authorized read probe]
+  Probe --> Provider[Credential provider]
+  Worker --> Provider
+  Provider --> DB
+  Provider --> Login[Approved HTTPS login]
+  Provider --> Target[Approved HTTPS resource]
+  Target --> Rules[Results and incident rules]
+~~~
+
+Profiles and cached grants use separate encryption contexts. A composite foreign key matches the monitor owner to the profile owner. A database lease coordinates login across processes. The lease transaction ends before contacting the provider, separate from the monitor scheduling lock. A matching lease and version must still exist to publish ciphertext. Rotation or revocation invalidates the old revision and access grant. An already dispatched request cannot be recalled.
+
+The API handles HTTP contracts, the profile service enforces scope, the vault handles authenticated storage, the endpoint adapter bounds provider responses, and the token provider handles renewal. The scheduler still owns scheduling, history and incident decisions. See [flow and operating limits](AUTHENTICATION.md).

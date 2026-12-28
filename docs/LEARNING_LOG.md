@@ -1,5 +1,9 @@
 # APIWatch learning log
 
+## Account self-service
+
+Review how updating a password and incrementing the session version in the same transaction prevents two simultaneous resets from both succeeding. Trace how the browser receives a reset link and passes its token to the API without putting it in a request URL. Learner confirmation is pending.
+
 | Concept explained in Phase 0 | Example and related files |
 | --- | --- |
 | Virtual environment and dependency manifests | `.venv` gives APIWatch its own interpreter entry point and package directory. `requirements-dev.txt` includes the runtime dependencies and adds HTTPX and pytest. |
@@ -28,3 +32,21 @@ Personal understanding and independent verification are pending. Start with the 
 ## TLS monitoring
 
 Review how HTTPS certificate verification differs from the HTTP response status. Trace how a recorded expiry becomes a deduplicated in-app and email warning. Learner confirmation is pending.
+
+## API document import
+
+Trace how an OpenAPI operation becomes a draft monitor before it is sent to the API. Review how a base URL differs from a path template and why a defined endpoint still needs approved test values. Learner confirmation is pending.
+
+
+## Clean Code review
+
+Trace the reset lifetime from token issuance to the mailbox in [the review](CODE_REVIEW.md). Why does the test choose 17 minutes? Learner confirmation pending.
+
+
+## Incident lifecycle and boundary tests
+
+A monitor ID survives a target edit. Closing an incident with TARGET_CHANGED preserves its history without reporting a recovery. Compare the rename and replacement assertions in the [review](CODE_REVIEW.md). Explain why the extra pagination row is hidden and why page offsets still advance by 25. Learner confirmation pending.
+
+## Authentication profile study checkpoint
+
+Walk through [protected monitoring](AUTHENTICATION.md). Compare a password hash, which answers a yes/no question, with a credential the worker needs to read. Trace one POST followed by a 401. Explain why it is recorded exactly once and how a new token is obtained at the next scheduled check. Then compare two workers consulting one encrypted cache. Concepts explained. Learner confirmation pending.

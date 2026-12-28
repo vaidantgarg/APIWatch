@@ -1,5 +1,16 @@
 # APIWatch progress
 
+## API document import
+
+- Added browser-only OpenAPI 3 and Swagger 2.0 JSON preview and monitor draft creation.
+- The frontend production build and all four Playwright workflows passed. The import workflow verified that document previews preserve the ordinary approval gate and only save the endpoint the user selects.
+
+## Account self-service
+
+- Added the dashboard profile page, authenticated password changes, and email-based recovery. The profile page keeps the account email visible and read-only.
+- Isolated PostgreSQL reached revision `0003`, reported no Alembic schema drift, and passed all 61 backend tests with warnings treated as errors.
+- The frontend production build and three Playwright scenarios passed in Edge. The account scenario completed profile changes, password changes, and email recovery at a 390-pixel viewport using a controlled mailbox. Live SMTP delivery was not exercised.
+
 ## Configurable HTTP monitoring
 
 Revision `0002` introduced persisted methods and request configuration with GET defaults for existing monitors. The monitor form now collects params, headers, a credential reference, JSON bodies, and optional response assertions. The worker checks permissions again at execution time. Auth, configuration, destination-policy, and assertion failures are visible in check history and do not open downtime incidents.
@@ -46,3 +57,17 @@ Monitors support creation, edits, pause and resume, archive, read-only archived 
 
 - HTTPS monitors now show the last verified certificate expiry. The worker queues 30-, 7-, and 1-day warnings through the existing in-app and email channels.
 - The TLS migration reached Alembic head `0003_tls` on isolated PostgreSQL with no schema drift, and all 57 backend tests passed. The frontend build and all three Playwright workflows in the local working tree passed. Certificate and email behavior used controlled fixtures.
+
+
+## Clean Code review
+
+Reviewed recovery and import paths. See [coverage and results](CODE_REVIEW.md) for pending modules.
+
+
+## Repository review
+
+Reviewed application, test and migration sources using the [findings and inventory](CODE_REVIEW.md). PostgreSQL verification passed 70 tests and Edge passed five scenarios. Credential ownership, worker capacity and historical target identity need follow-up.
+
+## Authentication profiles and verification
+
+Account claiming, ID-bound private profiles, protected scheduling, approved HTTP token acquisition, OAuth Client Credentials, user-facing management and authentication metrics are implemented. The isolated cluster reached Alembic 0007 with no drift. PostgreSQL pytest passed 111 checks including concurrent grant renewal and database ownership enforcement. Edge passed seven Playwright workflows. Frontend type checking and production build passed. The exported contract was compared with FastAPI and write-only fields were checked. See the [guide](AUTHENTICATION.md). External SMTP, live providers and production load have not been exercised. No operator credential import performed.
