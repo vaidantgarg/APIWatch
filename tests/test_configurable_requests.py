@@ -1,16 +1,19 @@
 import base64
 import json
+from secrets import token_bytes
 from datetime import timedelta
 
 import httpx
 import pytest
 from alembic import command
 from alembic.config import Config
+from pydantic import SecretStr
 from sqlalchemy import DateTime, bindparam, select, text
 
 from backend import targets
 from backend.config import MonitorCredential, get_settings
-from backend.models import CheckResult, Incident, Monitor, utc_now
+from backend.models import User, CheckResult, Incident, Monitor, utc_now
+from backend.profile_service import ProfileInput, new_profile
 from backend.request_config import MAX_ASSERTION_BODY, RequestConfig
 from backend.targets import Observation, observe
 from backend.worker import check_monitor
@@ -27,6 +30,7 @@ def settings_with_credential(kind="bearer", **fields):
     )
     return SCENARIO_OPTIONS.model_copy(update={
         "approved_write_methods": {SCENARIO_URL: ["POST"]},
+        "profile_key": SecretStr(base64.b64encode(token_bytes(32)).decode()),
         "monitor_credentials": {"workshop": credential},
     })
 
@@ -35,7 +39,7 @@ def mock_http(monkeypatch, handler):
     client = httpx.AsyncClient
     monkeypatch.setattr(targets, "resolve_public", lambda *args: "8.8.8.8")
     monkeypatch.setattr(targets.httpx, "AsyncClient", lambda **kwargs: client(
-        transport=httpx.MockTransport(handler), **kwargs,
+        transport=kwargs.pop("transport", httpx.MockTransport(handler)), **kwargs,
     ))
 
 
@@ -47,6 +51,14 @@ def test_saved_post_uses_query_headers_json_auth_and_assertions(monkeypatch, cal
     settings = settings_with_credential()
     test_app.dependency_overrides[get_settings] = lambda: settings
     owner = register_and_login(call)
+    with sessions.begin() as db:
+        account = db.scalar(select(User).where(User.email == OWNER))
+        account.email_verified_at = utc_now()
+        profile = new_profile(account, ProfileInput(
+            name="workshop", url=SCENARIO_URL, methods=["POST"], kind="bearer", secret=FIXTURE_SECRET,
+        ), settings)
+        db.add(profile)
+        reference = profile.id
     model = {
         "name": "Synthetic POST",
         "url": SCENARIO_URL,
@@ -56,7 +68,7 @@ def test_saved_post_uses_query_headers_json_auth_and_assertions(monkeypatch, cal
         "requestConfig": {
             "params": [{"name": "tag", "value": "first"}, {"name": "tag", "value": "second"}],
             "headers": [{"name": "X-Flavor", "value": "sample"}],
-            "authorization": {"kind": "bearer", "credentialRef": "workshop"},
+            "authorization": {"kind": "bearer", "credentialRef": reference},
             "jsonBody": {"case": "sample", "count": 2},
             "assertions": [
                 {"kind": "json_equals", "path": "result.items.0.ok", "value": True},
@@ -69,7 +81,7 @@ def test_saved_post_uses_query_headers_json_auth_and_assertions(monkeypatch, cal
     assert saved.status_code == 201
     assert saved.json()["method"] == "POST"
     assert FIXTURE_SECRET not in saved.text
-    assert saved.json()["requestConfig"]["authorization"]["credentialRef"] == "workshop"
+    assert saved.json()["requestConfig"]["authorization"]["credentialRef"] == reference
     monitor_id = saved.json()["id"]
     edited = call("PATCH", f"/monitors/{monitor_id}", headers=owner, json={"name": "Edited"})
     assert edited.status_code == 200 and edited.json()["requestConfig"] == saved.json()["requestConfig"]
@@ -113,7 +125,7 @@ def test_api_key_and_basic_use_server_credentials(monkeypatch, kind):
         return streamed_response(200)
 
     mock_http(monkeypatch, responder)
-    result = observe(SCENARIO_URL, 1000, settings.approved_urls, settings=settings, owner_email=OWNER, request_config=config)
+    result = observe(SCENARIO_URL, 1000, settings.approved_urls, settings=settings, credential=settings.monitor_credentials["workshop"], request_config=config)
     assert result.status_code == 200 and result.error_type is None
 
 
@@ -143,16 +155,24 @@ def test_monitor_validation_and_redaction(call, test_app, patch, message):
     assert "suppressed" not in result.text and FIXTURE_SECRET not in result.text
 
 
-def test_invalid_json_and_cross_account_reference(call, test_app):
+def test_invalid_json_and_cross_account_reference(call, test_app, sessions):
     test_app.dependency_overrides[get_settings] = lambda: settings_with_credential()
     owner = register_and_login(call)
     malformed = call("POST", "/monitors", headers=owner | {"Content-Type": "application/json"},
                      content='{"requestConfig":{"jsonBody":')
     assert malformed.status_code == 422
+    with sessions.begin() as db:
+        account = db.scalar(select(User).where(User.email == OWNER))
+        account.email_verified_at = utc_now()
+        profile = new_profile(account, ProfileInput(
+            name="workshop", url=SCENARIO_URL, methods=["GET"], kind="bearer", secret=FIXTURE_SECRET,
+        ), settings_with_credential())
+        db.add(profile)
+        reference = profile.id
     other = register_and_login(call, "other@example.com")
     result = call("POST", "/monitors", headers=other, json={
         "name": "Other", "url": SCENARIO_URL, "intervalMinutes": 1,
-        "requestConfig": {"authorization": {"kind": "bearer", "credentialRef": "workshop"}},
+        "requestConfig": {"authorization": {"kind": "bearer", "credentialRef": reference}},
     })
     assert result.status_code == 422 and "unavailable" in result.text
 
@@ -261,3 +281,13 @@ def test_migration_preserves_legacy_monitor_and_check():
             assert db.get(CheckResult, 1).status_code == 200
     finally:
         engine.dispose()
+
+
+def test_partial_edit_revalidates_existing_assertions(call):
+    owner = register_and_login(call)
+    monitor_id = create_monitor(call, owner)
+    route = f"/monitors/{monitor_id}"
+    config = {"assertions": [{"kind": "json_exists", "path": "status"}]}
+    assert call("PATCH", route, headers=owner, json={"requestConfig": config}).status_code == 200
+    assert call("PATCH", route, headers=owner, json={"method": "HEAD"}).status_code == 422
+    assert call("GET", route, headers=owner).json()["method"] == "GET"

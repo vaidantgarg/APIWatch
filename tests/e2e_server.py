@@ -1,14 +1,20 @@
 """Loopback-only backend for browser tests and the controlled workshop demo."""
 
+import base64
+import secrets
+from pydantic import SecretStr
 import atexit
+import os
 from datetime import timedelta
+from email.message import EmailMessage
 from pathlib import Path
 from tempfile import TemporaryDirectory
 
 from fastapi import HTTPException
 from sqlalchemy import select
 
-from backend.auth import CurrentUser
+from backend.auth import CurrentUser, account_mailer
+from backend.config import Settings
 from backend.db import Database
 from backend.insights import get_insight_provider
 from backend.models import CheckResult, utc_now
@@ -20,10 +26,38 @@ from tests.support import SCENARIO_OPTIONS, SCENARIO_URL, new_test_database, tes
 REQUEST_FORM_URL = "https://example.com/request"
 demo_directory = TemporaryDirectory(prefix="apiwatch-demo-", ignore_cleanup_errors=True)
 engine, sessions = new_test_database(Path(demo_directory.name) / "demo.sqlite3")
+browser_origin = os.environ.get("APIWATCH_E2E_MAIL_ORIGIN")
+mail_settings = Settings(_env_file=None, public_app_origin=browser_origin)
 app = test_application(sessions, SCENARIO_OPTIONS.model_copy(update={
+    "profile_key": SecretStr(base64.b64encode(secrets.token_bytes(32)).decode()) if browser_origin else None,
+    "approved_auth_urls": ["https://example.com/login"],
     "approved_urls": [SCENARIO_URL, REQUEST_FORM_URL],
-    "approved_write_methods": {REQUEST_FORM_URL: ["POST"]},
+    "approved_write_methods": {"https://example.com/login": ["POST"], REQUEST_FORM_URL: ["POST"]},
+    "public_app_origin": mail_settings.public_app_origin,
+    "smtp_from": "test-mailbox@example.com" if browser_origin else "",
 }))
+
+if browser_origin:
+    # Keep each controlled browser scenario in its own IP bucket, including reruns.
+    @app.middleware("http")
+    async def isolate_browser_client(request, call_next):
+        scenario = request.headers.get("x-automation-case")
+        if scenario and scenario.isdecimal() and len(scenario) <= 6:
+            request.scope["client"] = (f"browser-test-{scenario}", 0)
+        return await call_next(request)
+
+    reset_links: dict[str, str] = {}
+
+    def capture_mail(message: EmailMessage) -> None:
+        for line in message.get_content().splitlines():
+            if line.startswith((f"{browser_origin}/reset-password#token=", f"{browser_origin}/verify-email#token=")):
+                reset_links[str(message["To"])] = line
+
+    app.dependency_overrides[account_mailer] = lambda: capture_mail
+
+    @app.get("/api/test-mailbox/{email}", include_in_schema=False)
+    def read_test_mail(email: str) -> dict[str, str | None]:
+        return {"link": reset_links.get(email)}
 
 
 @atexit.register

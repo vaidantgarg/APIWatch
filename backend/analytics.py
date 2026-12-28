@@ -19,8 +19,11 @@ Offset = Annotated[int, Query(ge=0, le=1_000_000)]
 
 class DateRange:
     def __init__(self, start: AwareDatetime | None = None, end: AwareDatetime | None = None):
-        self.end = end or utc_now()
-        self.start = start or self.end - timedelta(days=7)
+        try:
+            self.end = as_utc(end) if end else utc_now()
+            self.start = as_utc(start) if start else self.end - timedelta(days=7)
+        except OverflowError as error:
+            raise HTTPException(422, "Choose dates within the supported UTC range.") from error
         if not timedelta(0) < self.end - self.start <= timedelta(days=MAX_RANGE_DAYS):
             raise HTTPException(422, "Choose an increasing date range of up to 366 days.")
 
@@ -28,7 +31,14 @@ class DateRange:
 Window = Annotated[DateRange, Depends()]
 
 
+AUTH_ERRORS = {
+    "authentication_failed", "auth_migration_required", "auth_unavailable", "auth_expired", "auth_denied",
+    "auth_timeout", "auth_invalid_response", "auth_connection", "auth_rejected",
+}
+
+
 class Metrics(ApiModel):
+    authentication_failures: int
     completed: int
     successful: int
     uptime: float | None
@@ -94,6 +104,7 @@ def in_window(monitor_id: int, start: datetime, end: datetime) -> tuple:
 def calculate_metrics(db: Session, monitor_id: int, start: datetime, end: datetime) -> Metrics:
     successful_latency = case((CheckResult.success.is_(True), CheckResult.latency_ms))
     summary_query = select(
+        func.count(case((CheckResult.error_type.in_(AUTH_ERRORS), 1))).label("authentication_failures"),
         func.count(CheckResult.id).label("completed_checks"),
         func.count(successful_latency).label("successful_checks"),
         func.avg(successful_latency).label("average_latency_ms"),
@@ -105,6 +116,7 @@ def calculate_metrics(db: Session, monitor_id: int, start: datetime, end: dateti
     successful = summary.successful_checks
     average_latency = summary.average_latency_ms
     return Metrics(
+        authentication_failures=summary.authentication_failures,
         completed=completed,
         successful=successful,
         uptime=round(successful / completed * 100, 2) if completed else None,

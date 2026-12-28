@@ -14,7 +14,10 @@ from backend.db import session_factory
 from backend.incidents import apply_incident_rules
 from backend.models import CheckResult, MissedChecks, Monitor, User, as_utc, utc_now
 from backend.notifications import EMAIL_BATCH_SIZE, deliver_next, smtp_sender
-from backend.request_config import RequestConfig
+from backend.profile_service import available_profile
+from backend.token_provider import authenticated_check
+from backend.vault import VaultUnavailable
+from backend.request_config import RequestConfig, RequestPolicyError
 from backend.targets import Observation, normalize_url, observe
 
 logger = logging.getLogger(__name__)
@@ -28,14 +31,35 @@ def observe_saved_monitor(db: Session, monitor: Monitor, settings: Settings) -> 
         config = RequestConfig.model_validate(monitor.request_config)
     except ValidationError:
         return Observation(None, 0, "request_configuration")
-    owner_email = ""
-    if config.authorization.kind != "none":
-        owner_email = db.scalar(select(User.email).where(User.id == monitor.user_id)) or ""
+    reference = config.authorization
+    if reference.kind != "none":
+        if not monitor.auth_profile_id:
+            return Observation(None, 0, "auth_migration_required")
+        owner = db.get(User, monitor.user_id)
+        if not owner or monitor.auth_profile_id != reference.credential_ref:
+            return Observation(None, 0, "auth_unavailable")
+        try:
+            profile = available_profile(db, owner, reference, monitor.url, monitor.method)
+            return authenticated_check(
+                db, profile, settings, monitor.method, config, monitor.expected_status, monitor.timeout_ms,
+            )
+        except (RequestPolicyError, VaultUnavailable):
+            return Observation(None, 0, "auth_unavailable")
     return observe(
         monitor.url, monitor.timeout_ms, settings.approved_urls,
         method=monitor.method, request_config=config, expected_status=monitor.expected_status,
-        settings=settings, owner_email=owner_email,
+        settings=settings,
     )
+
+
+def classify_observation(monitor: Monitor, observation: Observation) -> str | None:
+    if observation.error_type or observation.status_code == monitor.expected_status:
+        return observation.error_type
+    if observation.status_code == 401:
+        return "authentication_failed"
+    if observation.status_code == 403:
+        return "auth_denied" if monitor.auth_profile_id else "authentication_failed"
+    return "unexpected_status"
 
 
 def check_monitor(
@@ -68,9 +92,7 @@ def check_monitor(
         observer(monitor.url, monitor.timeout_ms, settings.approved_urls)
         if observer is not None else observe_saved_monitor(db, monitor, settings)
     )
-    error_type = observation.error_type
-    if error_type is None and observation.status_code != monitor.expected_status:
-        error_type = "authentication_failed" if observation.status_code in {401, 403} else "unexpected_status"
+    error_type = classify_observation(monitor, observation)
     result = CheckResult(
         monitor_id=monitor.id,
         scheduled_at=scheduled_at,

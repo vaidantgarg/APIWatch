@@ -2,6 +2,7 @@ from datetime import timedelta
 
 from sqlalchemy import select
 
+from backend.config import get_settings
 from backend.insights import ProviderUnavailable, get_insight_provider
 from backend.models import Monitor, User, utc_now
 from backend.targets import Observation
@@ -75,7 +76,7 @@ def test_incident_metrics_notifications_and_provider_failure(call, sessions, tes
     route = f"/monitors/{monitor_id}"
     empty_metrics = call("GET", f"{route}/metrics", headers=owner).json()
     assert empty_metrics == {
-        "completed": 0, "successful": 0, "uptime": None, "failurePercentage": None,
+        "authenticationFailures": 0, "completed": 0, "successful": 0, "uptime": None, "failurePercentage": None,
         "averageLatencyMs": None, "minLatencyMs": None, "maxLatencyMs": None,
     }
     now = utc_now()
@@ -89,7 +90,7 @@ def test_incident_metrics_notifications_and_provider_failure(call, sessions, tes
     time_range = {"end": (now + timedelta(minutes=10)).isoformat()}
     metrics = call("GET", f"{route}/metrics", headers=owner, params=time_range).json()
     assert metrics == {
-        "completed": 5, "successful": 2, "uptime": 40, "failurePercentage": 60,
+        "authenticationFailures": 0, "completed": 5, "successful": 2, "uptime": 40, "failurePercentage": 60,
         "averageLatencyMs": 100, "minLatencyMs": 80, "maxLatencyMs": 120,
     }
     history = call("GET", f"{route}/checks", headers=owner, params=time_range | {"limit": 2}).json()
@@ -121,7 +122,7 @@ def test_incident_metrics_notifications_and_provider_failure(call, sessions, tes
     assert call("POST", f"{route}/insights", headers=owner, json={}).status_code == 503
 
 
-def test_archiving_a_down_monitor_closes_without_false_recovery(call, sessions):
+def open_down_incident(call, sessions):
     owner = register_and_login(call)
     monitor_id = create_monitor(call, owner)
     start = utc_now() - timedelta(minutes=3)
@@ -133,6 +134,32 @@ def test_archiving_a_down_monitor_closes_without_false_recovery(call, sessions):
                 db, monitor_id, start + timedelta(minutes=offset), SCENARIO_OPTIONS,
                 lambda *args: Observation(500, 100, None),
             )
+    return owner, monitor_id
+
+
+def test_archiving_a_down_monitor_closes_without_false_recovery(call, sessions):
+    owner, monitor_id = open_down_incident(call, sessions)
     assert call("DELETE", f"/monitors/{monitor_id}", headers=owner).status_code == 204
     assert call("GET", "/incidents", headers=owner).json()[0]["resolution"] == "ARCHIVED"
     assert {notice["eventType"] for notice in call("GET", "/notifications", headers=owner).json()} == {"OPENED"}
+
+
+def test_target_change_ends_previous_outage_without_recovery(call, sessions, test_app):
+    owner, monitor_id = open_down_incident(call, sessions)
+    replacement = "https://example.com/second"
+    settings = SCENARIO_OPTIONS.model_copy(update={"approved_urls": [SCENARIO_URL, replacement]})
+    test_app.dependency_overrides[get_settings] = lambda: settings
+    route = f"/monitors/{monitor_id}"
+    assert call("PATCH", route, headers=owner, json={"name": "Renamed"}).status_code == 200
+    assert call("GET", "/incidents", headers=owner).json()[0]["resolution"] is None
+    updated = call("PATCH", route, headers=owner, json={"url": replacement})
+    assert updated.status_code == 200
+    assert updated.json()["state"] == "UNKNOWN"
+    assert call("GET", "/incidents", headers=owner).json()[0]["resolution"] == "TARGET_CHANGED"
+    assert {notice["eventType"] for notice in call("GET", "/notifications", headers=owner).json()} == {"OPENED"}
+
+
+def test_report_rejects_unrepresentable_default_start(call):
+    owner = register_and_login(call)
+    response = call("GET", "/incidents", headers=owner, params={"end": "0001-01-02T00:00:00Z"})
+    assert response.status_code == 422

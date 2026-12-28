@@ -11,7 +11,7 @@ from urllib.parse import urlsplit
 
 import httpx
 
-from backend.config import Settings
+from backend.config import StaticCredential, Settings
 from backend.request_config import (
     MAX_ASSERTION_BODY,
     RequestConfig,
@@ -136,6 +136,13 @@ def connection_error_type(error: BaseException) -> str:
     return "connection"
 
 
+def pin_target(url: httpx.URL, address: str) -> tuple[str, httpx.URL]:
+    authority = url.netloc.decode("ascii")
+    pinned_host = f"[{address}]" if ":" in address else address
+    pinned_url = url.copy_with(host=pinned_host)
+    return authority, pinned_url
+
+
 async def read_response(
     url: httpx.URL,
     address: str,
@@ -147,9 +154,7 @@ async def read_response(
     auth: httpx.Auth | None,
     expected_status: int,
 ) -> tuple[int | None, str | None, datetime | None]:
-    authority = url.netloc.decode("ascii")
-    pinned_host = f"[{address}]" if ":" in address else address
-    pinned_url = url.copy_with(host=pinned_host)
+    authority, pinned_url = pin_target(url, address)
     headers = httpx.Headers([(header.name, header.value) for header in config.headers])
     headers.update(auth_headers)
     headers.update({"Host": authority, "Accept-Encoding": "identity"})
@@ -207,7 +212,7 @@ async def check_response_body(response: httpx.Response, config: RequestConfig) -
 def observe(
     raw_url: str, timeout_ms: int, allowlist: list[str], *,
     method: str = "GET", request_config: RequestConfig | None = None, expected_status: int = 200,
-    settings: Settings | None = None, owner_email: str = "",
+    settings: Settings | None = None, credential: StaticCredential | None = None,
 ) -> Observation:
     start = monotonic()
     deadline = start + timeout_ms / 1000
@@ -223,7 +228,7 @@ def observe(
                 raise RequestPolicyError("Configured requests require server authorization.")
             auth_headers, auth = {}, None
         else:
-            auth_headers, auth = authorize_request(url, method, config, settings, owner_email)
+            auth_headers, auth = authorize_request(url, method, config, settings, credential)
         port = url.port or (443 if url.scheme == "https" else 80)
         address = resolve_public(url.raw_host.decode("ascii"), port, deadline - monotonic())
         remaining = deadline - monotonic()

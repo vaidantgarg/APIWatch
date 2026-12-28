@@ -7,7 +7,7 @@ import httpx
 from pydantic import BaseModel, ConfigDict, Field, JsonValue, StringConstraints, model_validator
 from pydantic.alias_generators import to_camel
 
-from backend.config import Settings
+from backend.config import StaticCredential, Settings
 
 Method = Literal["GET", "HEAD", "POST", "PUT", "PATCH"]
 READ_METHODS = {"GET", "HEAD"}
@@ -65,7 +65,7 @@ class Entry(RequestModel):
 
 
 class Authorization(RequestModel):
-    kind: Literal["none", "bearer", "api_key", "basic"] = "none"
+    kind: Literal["none", "bearer", "api_key", "basic", "dynamic", "oauth2"] = "none"
     credential_ref: Annotated[str, StringConstraints(pattern=r"^[A-Za-z0-9_-]{1,64}$")] | None = None
 
     @model_validator(mode="after")
@@ -146,7 +146,7 @@ def encode_json(value: JsonValue) -> bytes:
 
 def validate_no_inline_secrets(config: RequestConfig, settings: Settings) -> None:
     database_password = urlsplit(settings.database_url.get_secret_value()).password if settings.database_url else None
-    protected = [settings.jwt_secret, settings.smtp_password, settings.gemini_api_key]
+    protected = [settings.profile_key, settings.jwt_secret, settings.smtp_password, settings.gemini_api_key]
     protected.extend(credential.secret for credential in settings.monitor_credentials.values())
     values = [secret.get_secret_value() for secret in protected if secret]
     if database_password:
@@ -157,7 +157,7 @@ def validate_no_inline_secrets(config: RequestConfig, settings: Settings) -> Non
 
 
 def authorize_request(
-    url: httpx.URL, method: str, config: RequestConfig, settings: Settings, owner_email: str,
+    url: httpx.URL, method: str, config: RequestConfig, settings: Settings, credential: StaticCredential | None,
 ) -> tuple[dict[str, str], httpx.Auth | None]:
     config.validate_method(method)
     validate_no_inline_secrets(config, settings)
@@ -166,12 +166,10 @@ def authorize_request(
     reference = config.authorization
     if reference.kind == "none":
         return {}, None
-    credential = settings.monitor_credentials.get(reference.credential_ref or "")
     if (
         url.scheme != "https"
         or credential is None
-        or credential.kind != reference.kind
-        or credential.owner_email.casefold() != owner_email.casefold()
+        or credential.kind != ("bearer" if reference.kind in {"dynamic", "oauth2"} else reference.kind)
         or credential.url != str(url)
     ):
         raise RequestPolicyError("The credential reference is unavailable for this account, endpoint, or authentication type.")
@@ -183,12 +181,17 @@ def authorize_request(
         if not username or ":" in username or not check_header_value(username) or len(username) > 256:
             raise RequestPolicyError("The server-managed Basic credential is invalid.")
         return {}, httpx.BasicAuth(username, secret)
-    if not check_header_value(secret):
+    if not check_header_value(secret) or secret != secret.strip():
         raise RequestPolicyError("The server-managed credential is invalid.")
-    if reference.kind == "bearer":
+    if credential.kind == "bearer":
+        if " " in secret:
+            raise RequestPolicyError("Bearer authentication accepts the token value only.")
         return {"Authorization": f"Bearer {secret}"}, None
     name = credential.header_name
-    if not HEADER_NAME.fullmatch(name) or normalized_name(name) in RESERVED_HEADERS or name.lower().startswith("proxy"):
+    if (
+        not HEADER_NAME.fullmatch(name) or not normalized_name(name) or normalized_name(name) in RESERVED_HEADERS
+        or name.lower().startswith("proxy") or normalized_name(name) in {"contenttype", "accept"}
+    ):
         raise RequestPolicyError("The server-managed API key header is invalid.")
     if normalized_name(name) in {"authorization", "cookie", "setcookie"} or any(
         header.name.casefold() == name.casefold() for header in config.headers
