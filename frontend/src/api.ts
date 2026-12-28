@@ -3,7 +3,7 @@ import { useEffect, useState } from 'react'
 export type State = 'UP' | 'DOWN' | 'DEGRADED' | 'UNKNOWN' | 'PAUSED'
 export type Method = 'GET' | 'HEAD' | 'POST' | 'PUT' | 'PATCH'
 export type Json = null | boolean | number | string | Json[] | { [key: string]: Json }
-export type AuthKind = 'none' | 'bearer' | 'api_key' | 'basic'
+export type AuthKind = 'none' | 'bearer' | 'api_key' | 'basic' | 'dynamic' | 'oauth2'
 export type AssertionKind = 'json_equals' | 'json_exists' | 'contains_text'
 
 export interface RequestEntry {
@@ -74,7 +74,19 @@ export interface Notification {
   createdAt: string
 }
 
+export interface AuthProfile {
+  id: string
+  name: string
+  kind: Exclude<AuthKind, 'none'>
+  url: string
+  methods: Method[]
+  version: number
+  revoked_at: string | null
+  updated_at: string
+}
+
 export interface Metrics {
+  authenticationFailures: number
   completed: number
   successful: number
   uptime: number | null
@@ -99,10 +111,10 @@ const tokenKey = 'apiwatch.session'
 
 export const session = {
   get: () => sessionStorage.getItem(tokenKey),
-  set: (token: string | null) => {
+  set: (token: string | null, message?: string) => {
     if (token) sessionStorage.setItem(tokenKey, token)
     else sessionStorage.removeItem(tokenKey)
-    window.dispatchEvent(new Event('apiwatch-session'))
+    window.dispatchEvent(new CustomEvent('apiwatch-session', { detail: message }))
   },
 }
 
@@ -160,7 +172,20 @@ export function dateTime(value: string | null): string {
   return value ? new Date(value).toLocaleString() : '—'
 }
 
+const authenticationLabels: Record<string, string> = {
+  authentication_failed: 'Authentication failed. Check or rotate your credentials.',
+  auth_denied: 'Access denied. Check permissions and scope.',
+  auth_migration_required: 'Legacy credential blocked. Verify ownership and request migration.',
+  auth_unavailable: 'Profile revoked, unavailable or no longer approved. Check the profile.',
+  auth_expired: 'Token expired before use. Review the lifetime.',
+  auth_timeout: 'Authentication endpoint timed out.',
+  auth_connection: 'Authentication endpoint unavailable.',
+  auth_invalid_response: 'Invalid token response. Review token and expiry fields.',
+  auth_rejected: 'Authentication provider rejected the login. Check credentials.',
+}
+
 export function displayLabel(value: string): string {
+  if (Object.hasOwn(authenticationLabels, value)) return authenticationLabels[value]
   if (value === 'TLS_EXPIRY') return 'TLS certificate'
   if (value === 'tls_expired') return 'TLS certificate expired'
   if (value === 'tls_invalid') return 'TLS certificate verification failed'

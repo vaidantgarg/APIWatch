@@ -1,4 +1,6 @@
 import { useState } from 'react'
+import { Link } from 'react-router-dom'
+import { useResource, type AuthProfile } from './api'
 import type { AssertionKind, AuthKind, Json, Method, RequestConfig, RequestEntry } from './api'
 
 const sections = ['Params', 'Headers', 'Authorization', 'Body', 'Assertions'] as const
@@ -49,7 +51,7 @@ function completeEntries(entries: RequestEntry[], label: string) {
 export function buildRequestConfig(method: Method, draft: RequestDraft): RequestConfig {
   const reference = draft.authorization.credentialRef?.trim()
   if (draft.authorization.kind !== 'none' && !reference) {
-    throw new Error('Enter the server-managed credential reference in Authorization.')
+    throw new Error('Select an authentication profile in Authorization.')
   }
   const permitsBody = method !== 'GET' && method !== 'HEAD'
   const assertions = method === 'HEAD' ? [] : draft.assertions.map((assertion) => {
@@ -80,7 +82,7 @@ function Entries({ rows, label, update }: {
 
   return <div className="stack">
     {rows.map((row, index) => <div className="request-row" key={index}>
-      <label>Name<input aria-label={`${label} name ${index + 1}`} maxLength={128} value={row.name}
+      <label><span className="required-label">Name</span><input required aria-label={`${label} name ${index + 1}`} maxLength={128} value={row.name}
         onChange={(event) => change(index, 'name', event.target.value)} /></label>
       <label>Value<input aria-label={`${label} value ${index + 1}`} maxLength={2048} value={row.value}
         onChange={(event) => change(index, 'value', event.target.value)} /></label>
@@ -92,8 +94,8 @@ function Entries({ rows, label, update }: {
   </div>
 }
 
-export function RequestEditor({ method, value, onChange }: {
-  method: Method; value: RequestDraft; onChange: (value: RequestDraft) => void
+export function RequestEditor({ url, method, value, onChange }: {
+  url: string; method: Method; value: RequestDraft; onChange: (value: RequestDraft) => void
 }) {
   const [section, setSection] = useState<Section>('Params')
 
@@ -115,17 +117,18 @@ export function RequestEditor({ method, value, onChange }: {
       {section === 'Params' && <Entries label="Parameter" rows={value.params} update={(rows) => update('params', rows)} />}
       {section === 'Headers' && <Entries label="Header" rows={value.headers} update={(rows) => update('headers', rows)} />}
       {section === 'Authorization' && <div className="form-grid">
-        <label>Authentication type<select value={value.authorization.kind} onChange={(event) => update('authorization', {
-          ...value.authorization, kind: event.target.value as AuthKind,
+        <label><span className="required-label">Authentication type</span><select required value={value.authorization.kind} onChange={(event) => update('authorization', {
+          credentialRef: null, kind: event.target.value as AuthKind,
         })}>
           <option value="none">None</option><option value="bearer">Bearer token</option>
+          <option value="dynamic">Dynamic bearer token</option>
+          <option value="oauth2">OAuth 2.0 Client Credentials</option>
           <option value="api_key">API key (header)</option><option value="basic">Basic authentication</option>
         </select></label>
-        {value.authorization.kind !== 'none' && <label>Credential reference<input maxLength={64}
-          value={value.authorization.credentialRef ?? ''} placeholder="workshop-read"
-          onChange={(event) => update('authorization', { ...value.authorization, credentialRef: event.target.value })} />
-          <small>Use the reference name supplied by your APIWatch operator.</small>
-        </label>}
+        {value.authorization.kind !== 'none' && <ProfilePicker url={url} method={method}
+          authorization={value.authorization} choose={(credentialRef) => update('authorization', {
+            ...value.authorization, credentialRef,
+          })} />}
       </div>}
       {section === 'Body' && (method === 'GET' || method === 'HEAD'
         ? <p>{method} checks send no request body.</p>
@@ -137,16 +140,15 @@ export function RequestEditor({ method, value, onChange }: {
         <div className="stack">
           {value.assertions.map((assertion, index) => <fieldset className="request-assertion" key={index}>
             <legend>Assertion {index + 1}</legend>
-            <label>Assertion type<select value={assertion.kind} onChange={(event) => updateAssertion(index, {
+            <label><span className="required-label">Assertion type</span><select required value={assertion.kind} onChange={(event) => updateAssertion(index, {
               kind: event.target.value as AssertionKind, value: '',
             })}>
               <option value="json_exists">JSON field exists</option><option value="json_equals">JSON field equals</option>
               <option value="contains_text">Response contains text</option>
             </select></label>
-            {assertion.kind !== 'contains_text' && <label>JSON field path<input maxLength={160} value={assertion.path}
+            {assertion.kind !== 'contains_text' && <label><span className="required-label">JSON field path</span><input required maxLength={160} value={assertion.path}
               placeholder="data.status" onChange={(event) => updateAssertion(index, { path: event.target.value })} /></label>}
-            {assertion.kind !== 'json_exists' && <label>{assertion.kind === 'json_equals' ? 'Expected JSON value' : 'Expected text'}
-              <input value={assertion.value} placeholder={assertion.kind === 'json_equals' ? '"healthy"' : 'healthy'}
+            {assertion.kind !== 'json_exists' && <label><span className="required-label">{assertion.kind === 'json_equals' ? 'Expected JSON value' : 'Expected text'}</span><input required value={assertion.value} placeholder={assertion.kind === 'json_equals' ? '"healthy"' : 'healthy'}
                 onChange={(event) => updateAssertion(index, { value: event.target.value })} />
             </label>}
             <div><button className="button secondary" type="button" onClick={() =>
@@ -159,4 +161,34 @@ export function RequestEditor({ method, value, onChange }: {
         </div>)}
     </div>
   </section>
+}
+
+function sameEndpoint(approved: string, input: string) {
+  try {
+    return new URL(approved).href === new URL(input.trim()).href
+  } catch {
+    return false
+  }
+}
+
+function ProfilePicker({ url, method, authorization, choose }: {
+  url: string; method: Method; authorization: RequestConfig['authorization']; choose: (id: string) => void
+}) {
+  const profiles = useResource<AuthProfile[]>('/auth-profiles')
+  const matches = (profiles.data ?? []).filter((profile) =>
+    !profile.revoked_at && profile.kind === authorization.kind && profile.methods.includes(method)
+    && sameEndpoint(profile.url, url))
+  const selected = matches.some((item) => item.id === authorization.credentialRef)
+  return <div className="stack">
+    <label><span className="required-label">Authentication profile</span><select required value={selected ? authorization.credentialRef ?? '' : ''}
+      onChange={(event) => choose(event.target.value)}>
+      <option value="">Select a matching profile</option>
+      {matches.map((item) => <option key={item.id} value={item.id}>{item.name}</option>)}
+    </select></label>
+    {profiles.error && <small>{profiles.error}</small>}
+    {!profiles.loading && !matches.length && <small>Match the exact HTTPS URL, method and type.</small>}
+    {!selected && authorization.credentialRef && <small>Unavailable or awaiting migration. Select a replacement.</small>}
+    <Link to="/auth-profiles" target="_blank" rel="noopener noreferrer">Manage profiles in another tab</Link>
+    <button type="button" className="button secondary" onClick={profiles.reload}>Refresh profiles</button>
+  </div>
 }

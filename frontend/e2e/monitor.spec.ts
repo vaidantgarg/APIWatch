@@ -83,7 +83,7 @@ test('validate, save and reopen a configured POST request', async ({ page }) => 
   await page.getByRole('button', { name: 'Authorization' }).click()
   await page.getByLabel('Authentication type').selectOption('bearer')
   await page.getByRole('button', { name: 'Save monitor' }).click()
-  await expect(page.getByRole('alert')).toContainText('Enter the server-managed credential reference')
+  await expect(page.getByRole('alert')).toContainText('Select an authentication profile in Authorization.')
   await page.getByLabel('Authentication type').selectOption('none')
   await page.getByRole('button', { name: 'Body', exact: true }).click()
   await page.getByLabel('JSON request body').fill('{"sample":')
@@ -112,4 +112,26 @@ test('validate, save and reopen a configured POST request', async ({ page }) => 
   await expect(page.getByLabel('JSON field path')).toHaveValue('result.ok')
   await page.getByRole('button', { name: 'Body', exact: true }).click()
   await expect(page.getByLabel('JSON request body')).toHaveValue(/"sample": true/)
+})
+
+test('an exact page of notifications has no empty next page', async ({ page }) => {
+  await page.addInitScript(() => sessionStorage.setItem('apiwatch.session', 'pagination-fixture'))
+  await page.route('**/api/notifications?*', async (route) => {
+    const query = new URL(route.request().url()).searchParams
+    const offset = Number(query.get('offset'))
+    const limit = Number(query.get('limit'))
+    const notices = Array.from({ length: 50 }, (_, id) => ({
+      id, incidentId: id, monitorName: `Monitor ${id}`, kind: 'DOWN', eventType: 'OPENED',
+      channel: 'IN_APP', deliveryStatus: 'DELIVERED', attempts: 0, createdAt: '2026-01-01T00:00:00Z',
+    }))
+    await route.fulfill({ json: notices.slice(offset, offset + limit) })
+  })
+  await page.goto('/notifications')
+  await expect(page.locator('tbody tr')).toHaveCount(25)
+  const next = page.getByRole('button', { name: 'Next', exact: true })
+  await next.click()
+  await expect(page.getByRole('link', { name: 'Monitor 25', exact: true })).toBeVisible()
+  await expect(next).toBeDisabled()
+  await page.getByRole('button', { name: 'Previous' }).click()
+  await expect(page.getByRole('link', { name: 'Monitor 0', exact: true })).toBeVisible()
 })

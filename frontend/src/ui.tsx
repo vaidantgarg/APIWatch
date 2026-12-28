@@ -38,7 +38,14 @@ export function Empty({ title, children }: { title: string; children: ReactNode 
   return <div className="empty"><Activity size={24} /><h3>{title}</h3><div>{children}</div></div>
 }
 
-export function AuthPage({ register }: { register: boolean }) {
+export function AuthLayout({ children }: { children: ReactNode }) {
+  return <main className="auth-page">
+    <div className="auth-brand"><Brand /></div>
+    <section className="auth-panel">{children}</section>
+  </main>
+}
+
+export function AuthPage({ register, message }: { register: boolean; message?: string }) {
   const [error, setError] = useState('')
   const [pending, setPending] = useState(false)
   const navigate = useNavigate()
@@ -64,19 +71,20 @@ export function AuthPage({ register }: { register: boolean }) {
     }
   }
 
-  return <main className="auth-page">
-    <div className="auth-brand"><Brand /></div>
-    <section className="auth-panel">
+  return <AuthLayout>
       <h1>{register ? 'Create your account' : 'Sign in to APIWatch'}</h1>
       <p>{register ? 'Keep your API health and incidents in one place.' : 'Open your monitoring dashboard.'}</p>
+      {message && <div className="feedback success auth-notice" role="status">{message}</div>}
       <form className="stack" onSubmit={submit}>
-        {register && <label>Full name<input name="name" autoComplete="name" required maxLength={100} /></label>}
-        <label>Email<input type="email" name="email" autoComplete="email" required /></label>
-        <label>Password<input type="password" name="password" required minLength={register ? 12 : 1}
+        {register && <label><span className="required-label">Full name</span><input name="name" autoComplete="name" required maxLength={100} /></label>}
+        <label><span className="required-label">Email</span><input type="email" name="email" autoComplete="email" required /></label>
+        <label><span className="required-label">Password</span><input type="password" name="password" required minLength={register ? 12 : 1}
           maxLength={128} autoComplete={register ? 'new-password' : 'current-password'} />
           {register && <small>Use at least 12 characters.</small>}
         </label>
-        <Feedback error={error} />
+        {!register && <Link className="forgot-link" to="/forgot-password">Forgot password?</Link>}
+        {!register && <Link to="/verify-email">Verify or claim account</Link>}
+      <Feedback error={error} />
         <button className="button primary" disabled={pending}>
           {pending ? 'Please wait…' : register ? 'Create account' : 'Sign in'}<ArrowRight size={17} />
         </button>
@@ -84,6 +92,5 @@ export function AuthPage({ register }: { register: boolean }) {
       <p className="auth-switch">{register ? 'Already have an account?' : 'New to APIWatch?'}{' '}
         <Link to={register ? '/login' : '/register'}>{register ? 'Sign in' : 'Create an account'}</Link>
       </p>
-    </section>
-  </main>
+  </AuthLayout>
 }

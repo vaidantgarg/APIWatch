@@ -19,6 +19,7 @@ export default defineConfig({
       cwd: '..',
       url: `${apiOrigin}/health`,
       name: 'Controlled API',
+      env: { APIWATCH_E2E_MAIL_ORIGIN: frontendOrigin },
     },
     {
       command: `npm run dev -- --mode demo --port ${frontendPort} --strictPort --bypass-lock`,

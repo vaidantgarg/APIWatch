@@ -26,7 +26,7 @@ function Pager({ offset, more, change }: { offset: number; more: boolean; change
 
 export function IncidentsPage() {
   const [offset, setOffset] = useState(0)
-  const incidents = useResource<Incident[]>(`/incidents?limit=${PAGE_SIZE}&offset=${offset}`)
+  const incidents = useResource<Incident[]>(`/incidents?limit=${PAGE_SIZE + 1}&offset=${offset}`)
   const rows = incidents.data ?? []
 
   return <>
@@ -36,21 +36,25 @@ export function IncidentsPage() {
       <Feedback {...incidents} retry={incidents.reload} />
       {incidents.data && (rows.length ? <div className="table-scroll"><table>
         <thead><tr><th>Monitor</th><th>Type</th><th>Resolution</th><th>Opened</th><th>Duration</th></tr></thead>
-        <tbody>{rows.map((incident) => <tr key={incident.id}>
+        <tbody>{rows.slice(0, PAGE_SIZE).map((incident) => <tr key={incident.id}>
           <td><Link className="row-link" to={`/incidents/${incident.id}`}>{incident.monitorName}</Link></td>
           <td><Status value={incident.kind} /></td>
           <td>{incident.resolution ? displayLabel(incident.resolution) : 'Open'}</td>
           <td>{dateTime(incident.openedAt)}</td><td>{duration(incident.durationSeconds)}</td>
         </tr>)}</tbody></table></div> : <Empty title="No incidents in this period">
         <p>Incidents appear here when check results meet the detection rules.</p></Empty>)}
-      {incidents.data && (offset > 0 || rows.length >= PAGE_SIZE) &&
-        <Pager offset={offset} more={rows.length >= PAGE_SIZE} change={setOffset} />}
+      {incidents.data && (offset > 0 || rows.length > PAGE_SIZE) &&
+        <Pager offset={offset} more={rows.length > PAGE_SIZE} change={setOffset} />}
     </section>
   </>
 }
 
 export function IncidentDetailsPage() {
   const { id } = useParams()
+  return id ? <IncidentDetails key={id} id={id} /> : null
+}
+
+function IncidentDetails({ id }: { id: string }) {
   const incident = useResource<Incident>(`/incidents/${id}`)
   const [summary, setSummary] = useState('')
   const [error, setError] = useState('')
@@ -107,7 +111,7 @@ export function IncidentDetailsPage() {
 
 export function NotificationsPage() {
   const [offset, setOffset] = useState(0)
-  const notices = useResource<Notification[]>(`/notifications?limit=${PAGE_SIZE}&offset=${offset}`)
+  const notices = useResource<Notification[]>(`/notifications?limit=${PAGE_SIZE + 1}&offset=${offset}`)
   const rows = notices.data ?? []
 
   return <>
@@ -117,15 +121,15 @@ export function NotificationsPage() {
       <Feedback {...notices} retry={notices.reload} />
       {notices.data && (rows.length ? <div className="table-scroll"><table>
         <thead><tr><th>Monitor</th><th>Event</th><th>Channel</th><th>Delivery</th><th>Created</th></tr></thead>
-        <tbody>{rows.map((notice) => <tr key={notice.id}>
+        <tbody>{rows.slice(0, PAGE_SIZE).map((notice) => <tr key={notice.id}>
           <td><Link className="row-link" to={`/incidents/${notice.incidentId}`}>{notice.monitorName}</Link></td>
           <td>{displayLabel(notice.kind)} · {certificateEvents[notice.eventType] ?? displayLabel(notice.eventType)}</td>
           <td>{displayLabel(notice.channel)}</td><td><Status value={notice.deliveryStatus} /></td>
           <td>{dateTime(notice.createdAt)}</td>
         </tr>)}</tbody></table></div> : <Empty title="No notifications yet">
         <p>Opening and recovery alerts will appear here.</p></Empty>)}
-      {notices.data && (offset > 0 || rows.length >= PAGE_SIZE) &&
-        <Pager offset={offset} more={rows.length >= PAGE_SIZE} change={setOffset} />}
+      {notices.data && (offset > 0 || rows.length > PAGE_SIZE) &&
+        <Pager offset={offset} more={rows.length > PAGE_SIZE} change={setOffset} />}
     </section>
   </>
 }

@@ -69,7 +69,8 @@ export function DashboardPage() {
 export function MonitorsPage() {
   const monitors = useResource<Monitor[]>('/monitors')
   return <>
-    <PageHeading title="Monitors" subtitle="Manage endpoints, check intervals, and thresholds." actions={<AddMonitorLink />} />
+    <PageHeading title="Monitors" subtitle="Manage endpoints, check intervals, and thresholds."
+      actions={<><Link className="button secondary" to="/monitors/import">Import API spec</Link><AddMonitorLink /></>} />
     <section className="panel">
       <Feedback {...monitors} retry={monitors.reload} />
       {monitors.data && <MonitorTable monitors={monitors.data} />}
@@ -77,7 +78,11 @@ export function MonitorsPage() {
   </>
 }
 
-export function MonitorForm({ monitor }: { monitor?: Monitor }) {
+export type MonitorDraft = Pick<MonitorInput, 'name' | 'url' | 'method' | 'expectedStatus'>
+
+export function MonitorForm({ monitor, draft, onCancelDraft, onSave }: {
+  monitor?: Monitor; draft?: MonitorDraft; onCancelDraft?: () => void; onSave?: (monitor: Monitor) => void
+}) {
   const navigate = useNavigate()
   const [error, setError] = useState('')
   const [pending, setPending] = useState(false)
@@ -86,7 +91,7 @@ export function MonitorForm({ monitor }: { monitor?: Monitor }) {
     name: monitor.name, url: monitor.url, method: monitor.method, requestConfig: monitor.requestConfig,
     intervalMinutes: monitor.intervalMinutes,
     expectedStatus: monitor.expectedStatus, timeoutMs: monitor.timeoutMs, latencyThresholdMs: monitor.latencyThresholdMs,
-  } : initialMonitor)
+  } : { ...initialMonitor, ...draft })
 
   function update<K extends keyof MonitorInput>(field: K, value: MonitorInput[K]) {
     setValues((current) => ({ ...current, [field]: value }))
@@ -97,12 +102,14 @@ export function MonitorForm({ monitor }: { monitor?: Monitor }) {
     setPending(true)
     setError('')
     try {
+      if (draft && /[{}]/.test(values.url)) throw new Error('Replace path placeholders with concrete test values.')
       const requestConfig = buildRequestConfig(values.method, requestFields)
       const result = await request<Monitor>(monitor ? `/monitors/${monitor.id}` : '/monitors', {
         method: monitor ? 'PATCH' : 'POST',
         body: JSON.stringify({ ...values, requestConfig }),
       })
-      navigate(`/monitors/${result.id}`, { state: { message: monitor ? 'Monitor updated.' : 'Monitor created.' } })
+      if (onSave) onSave(result)
+      else navigate(`/monitors/${result.id}`, { state: { message: monitor ? 'Monitor updated.' : 'Monitor created.' } })
     } catch (failure) {
       setError(failure instanceof Error ? failure.message : 'Unable to save the monitor.')
     } finally {
@@ -111,34 +118,39 @@ export function MonitorForm({ monitor }: { monitor?: Monitor }) {
   }
 
   return <>
-    <Link className="back-link" to={monitor ? `/monitors/${monitor.id}` : '/monitors'}><ArrowLeft size={16} /> {monitor ? monitor.name : 'Monitors'}</Link>
+    {onCancelDraft
+      ? <button className="button secondary back-link" onClick={onCancelDraft} disabled={pending}><ArrowLeft size={16} /> Import preview</button>
+      : <Link className="back-link" to={monitor ? `/monitors/${monitor.id}` : '/monitors'}><ArrowLeft size={16} /> {monitor ? monitor.name : 'Monitors'}</Link>}
     <PageHeading title={monitor ? 'Edit monitor' : 'Add monitor'} subtitle="Configure how APIWatch checks an approved endpoint." />
     <form onSubmit={submit} className="panel form-panel stack">
-      <label>Monitor name<input required maxLength={100} value={values.name} onChange={(event) => update('name', event.target.value)} /></label>
+      <label><span className="required-label">Monitor name</span><input required maxLength={100} value={values.name} onChange={(event) => update('name', event.target.value)} /></label>
       <div className="request-target">
-        <label>HTTP method<select value={values.method} onChange={(event) => update('method', event.target.value as Method)}>
+        <label><span className="required-label">HTTP method</span><select required value={values.method} onChange={(event) => update('method', event.target.value as Method)}>
           <option>GET</option><option>HEAD</option><option>POST</option><option>PUT</option><option>PATCH</option>
         </select></label>
-        <label>Endpoint URL<input required type="url" maxLength={2048} value={values.url}
+        <label><span className="required-label">Endpoint URL</span><input required type="url" maxLength={2048} value={values.url}
           onChange={(event) => update('url', event.target.value)} placeholder="https://api.example.com/health" />
           <small>Use an approved base URL. POST, PUT, and PATCH also require method approval.</small>
         </label>
       </div>
-      <RequestEditor method={values.method} value={requestFields} onChange={setRequestFields} />
+      <RequestEditor url={values.url} method={values.method} value={requestFields} onChange={setRequestFields} />
       <div className="form-grid">
-        <label>Check interval<select value={values.intervalMinutes} onChange={(event) => update('intervalMinutes', Number(event.target.value))}>
+        <label><span className="required-label">Check interval</span><select required value={values.intervalMinutes} onChange={(event) => update('intervalMinutes', Number(event.target.value))}>
           <option value={1}>Every minute</option><option value={5}>Every 5 minutes</option><option value={15}>Every 15 minutes</option>
         </select></label>
-        <label>Expected HTTP status<input required type="number" min={100} max={599} value={values.expectedStatus}
+        <label><span className="required-label">Expected HTTP status</span><input required type="number" min={100} max={599} value={values.expectedStatus}
           onChange={(event) => update('expectedStatus', Number(event.target.value))} /></label>
-        <label>Timeout (ms)<input required type="number" min={1} max={30000} value={values.timeoutMs}
+        <label><span className="required-label">Timeout (ms)</span><input required type="number" min={1} max={30000} value={values.timeoutMs}
           onChange={(event) => update('timeoutMs', Number(event.target.value))} /></label>
-        <label>Latency threshold (ms)<input required type="number" min={1} max={900000} value={values.latencyThresholdMs}
+        <label><span className="required-label">Latency threshold (ms)</span><input required type="number" min={1} max={900000} value={values.latencyThresholdMs}
           onChange={(event) => update('latencyThresholdMs', Number(event.target.value))} /></label>
       </div>
       <Feedback error={error} />
       <div className="actions"><button className="button primary" disabled={pending}>{pending ? 'Saving…' : 'Save monitor'}</button>
-        <Link className="button secondary" to={monitor ? `/monitors/${monitor.id}` : '/monitors'}>Cancel</Link></div>
+        {onCancelDraft
+          ? <button type="button" className="button secondary" onClick={onCancelDraft} disabled={pending}>Cancel</button>
+          : <Link className="button secondary" to={monitor ? `/monitors/${monitor.id}` : '/monitors'}>Cancel</Link>}
+      </div>
     </form>
   </>
 }
@@ -179,7 +191,7 @@ export function MonitorDetails({ message }: { message?: string }) {
   const [filter, setFilter] = useState({ start: '', end: '', offset: 0 })
   const query = new URLSearchParams()
   if (filter.start) query.set('start', `${filter.start}T00:00:00Z`)
-  if (filter.end) query.set('end', `${filter.end}T23:59:59.999Z`)
+  if (filter.end) query.set('end', `${filter.end}T23:59:59.999999Z`)
   const monitor = useResource<Monitor>(`/monitors/${id}`)
   const metrics = useResource<Metrics>(`/monitors/${id}/metrics?${query}`)
   query.set('limit', String(PAGE_SIZE))
@@ -270,6 +282,7 @@ export function MonitorDetails({ message }: { message?: string }) {
     <Feedback {...metrics} retry={metrics.reload} />
     {stats && <>
       <div className="stat-grid">{metricCards.map(([label, value]) => <div className="stat-card" key={label}><p>{label}</p><strong>{value}</strong></div>)}</div>
+      <p className="minor">Authentication failures: {stats.authenticationFailures} (included in completed checks).</p>
       <p className="minor">Successful latency range {stats.minLatencyMs === null ? 'N/A' : `${stats.minLatencyMs}–${stats.maxLatencyMs} ms`}.</p>
     </>}
     <section className="panel">
