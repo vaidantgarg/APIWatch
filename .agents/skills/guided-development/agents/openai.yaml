@@ -1,0 +1,4 @@
+interface:
+  display_name: "Guided Development"
+  short_description: "Build, verify, and explain one APIWatch increment"
+  default_prompt: "Use $guided-development to implement and explain the next approved APIWatch task."
